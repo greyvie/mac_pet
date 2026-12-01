@@ -5,6 +5,15 @@ import AppKit
 struct Todo: Codable {
     var text: String
     var done: Bool
+    var created: Date
+
+    init(text: String, done: Bool) { self.text = text; self.done = done; created = Date() }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        done = try c.decode(Bool.self, forKey: .done)
+        created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+    }
 }
 
 final class TodoStore {
@@ -19,7 +28,14 @@ final class TodoStore {
         if let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode([Todo].self, from: data) {
             items = decoded
+            save() // stamps start times onto tasks saved before they were tracked
         }
+    }
+
+    /// Whole hours the oldest unfinished task has been waiting.
+    var oldestOpenHours: Int {
+        guard let oldest = items.filter({ !$0.done }).map(\.created).min() else { return 0 }
+        return max(0, Int(Date().timeIntervalSince(oldest) / 3600))
     }
 
     func add(_ text: String) { items.append(Todo(text: text, done: false)); save() }
@@ -145,9 +161,6 @@ final class PetView: NSView {
         "G": NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.45, alpha: 1),
     ]
     static let body = [
-        ".......GG.......",
-        "......GG........",
-        ".......D........",
         "....DDDDDDDD....",
         "..DDPPPPPPPPDD..",
         ".DPPPPPPPPPPPPD.",
@@ -162,8 +175,6 @@ final class PetView: NSView {
     static let legsA = "...DDD....DDD..."
     static let legsB = "....DDD..DDD...."
     static let sleep = [
-        "........GG......",
-        ".......D........",
         "...DDDDDDDDDD...",
         ".DDPPPPPPPPPPDD.",
         "DPPPPKKPPKKPPPPD",
@@ -172,6 +183,40 @@ final class PetView: NSView {
         ".DDDDDDDDDDDDDD.",
     ]
     var blinkTicks = 0
+    var treeStage = 0
+    static let maxTreeStage = 6
+
+    /// Pixel tree on the pet's head. Grows one stage per hour the oldest open task waits.
+    private func drawTree(centerX: CGFloat, baseY: CGFloat) {
+        let tp: CGFloat = 4
+        let trunk = NSColor(calibratedRed: 0.55, green: 0.36, blue: 0.22, alpha: 1)
+        let leaf = NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.45, alpha: 1)
+        let dark = NSColor(calibratedRed: 0.28, green: 0.60, blue: 0.35, alpha: 1)
+        let light = NSColor(calibratedRed: 0.70, green: 0.93, blue: 0.62, alpha: 1)
+        let bloom = NSColor(calibratedRed: 1.0, green: 0.85, blue: 0.92, alpha: 1)
+        func dot(_ dx: Int, _ dy: Int, _ c: NSColor) {
+            c.setFill()
+            NSRect(x: centerX + CGFloat(dx) * tp - tp / 2, y: baseY + CGFloat(dy) * tp, width: tp, height: tp).fill()
+        }
+        let s = treeStage
+        if s == 0 { // little sprout
+            dot(0, 0, dark); dot(0, 1, leaf); dot(-1, 1, leaf); dot(1, 2, leaf)
+            return
+        }
+        let h = s + 1
+        for y in 0..<h { dot(0, y, s >= 2 ? trunk : dark) }
+        let r = [0, 1, 2, 2, 3, 3, 4][s]
+        let cy = h + r - 1
+        for dy in -r...r {
+            for dx in -r...r where Double(dx * dx + dy * dy) <= Double(r * r) + Double(r) * 0.8 {
+                var c = leaf
+                if dx + dy <= -r { c = dark } else if dx - dy <= -r { c = light }
+                if s >= 5 && ((dx + 7) * 3 + (dy + 7) * 5) % 7 == 0 { c = bloom }
+                dot(dx, cy + dy, c)
+            }
+        }
+    }
+
 
     private func drawSprite(_ rows: [String], originY: CGFloat) {
         let px = PetView.px
@@ -194,8 +239,9 @@ final class PetView: NSView {
         if sleeping {
             let breathe: CGFloat = sin(phase) > 0 ? px : 0
             var rows = PetView.sleep
-            if breathe > 0 { rows.insert(rows[3], at: 3) } // puff up when inhaling
+            if breathe > 0 { rows.insert(rows[1], at: 1) } // puff up when inhaling
             drawSprite(rows, originY: 0)
+            drawTree(centerX: 5 + 8 * px, baseY: CGFloat(rows.count) * px)
             // floating pixel z's
             let zs: [(CGFloat, CGFloat)] = [(0, 0), (1.3, 1)]
             for (i, (offset, big)) in zs.enumerated() {
@@ -215,8 +261,9 @@ final class PetView: NSView {
         let bob: CGFloat = step ? px : 0
         drawSprite([walking ? (step ? PetView.legsB : PetView.legsA) : PetView.legsA], originY: 0)
         var body = PetView.body
-        if blinkTicks > 0 { body[6] = ".DPPPPPPPPPPPPD." }
+        if blinkTicks > 0 { body[3] = ".DPPPPPPPPPPPPD." }
         drawSprite(body, originY: px + bob)
+        drawTree(centerX: 5 + 8 * px, baseY: px + bob + CGFloat(body.count) * px)
     }
 
     override func mouseUp(with event: NSEvent) { onClick?() }
@@ -237,7 +284,7 @@ final class PetWindow: NSWindow {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: PetWindow!
-    let pet = PetView(frame: NSRect(x: 0, y: 0, width: 90, height: 90))
+    let pet = PetView(frame: NSRect(x: 0, y: 0, width: 90, height: 170))
     let popover = NSPopover()
     let store = TodoStore()
     var x: CGFloat = 200
@@ -272,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let screen = NSScreen.main else { return }
         let area = screen.visibleFrame
         pet.sleeping = !store.items.contains { !$0.done }
+        pet.treeStage = min(store.oldestOpenHours, PetView.maxTreeStage)
         if pet.sleeping {
             pet.walking = false
             pet.phase += 0.04

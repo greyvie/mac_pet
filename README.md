@@ -12,6 +12,8 @@ A little round pink pixel puffball with a leaf sprout that naps at the bottom of
 - **Click** the pet: open/close the to-do list
 - **Right-click** the pet: quit
 
+The longer your oldest unfinished task sits there, the bigger the tree on its head gets. It grows one stage every hour, up to a blossoming tree after 6 hours. Clear your list and it resets to a sprout.
+
 To-dos are stored in `~/Library/Application Support/MacPet/todos.json`.
 
 ## Start at login
