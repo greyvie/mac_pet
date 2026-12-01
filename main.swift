@@ -288,6 +288,39 @@ struct PixelCanvas {
         }
     }
 
+    /// Pre-computes the outlined sprite as rects grouped by colour, so it can be redrawn cheaply.
+    func bake(_ ox: CGFloat, _ oy: CGFloat, cell: CGFloat) -> [(NSColor, [NSRect])] {
+        var groups: [ObjectIdentifier: (NSColor, [NSRect])] = [:]
+        func add(_ c: NSColor, _ p: Cell) {
+            let r = NSRect(x: ox + CGFloat(p.x) * cell, y: oy + CGFloat(p.y) * cell, width: cell, height: cell)
+            groups[ObjectIdentifier(c), default: (c, [])].1.append(r)
+        }
+        var edge = Set<Cell>()
+        for p in cells.keys {
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let q = Cell(x: p.x + dx, y: p.y + dy)
+                if cells[q] == nil { edge.insert(q) }
+            }
+        }
+        for q in edge {
+            var line = Pal.outline
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                guard let c = cells[Cell(x: q.x + dx, y: q.y + dy)] else { continue }
+                if c === Pal.carrot || c === Pal.carrotDark || c === Pal.carrotLight { line = Pal.carrotLine }
+                else if c === Pal.leaf || c === Pal.leafDark || c === Pal.leafLight { line = Pal.leafLine }
+                break
+            }
+            add(line, q)
+        }
+        // fills go after outlines so they win where they overlap
+        var fills: [ObjectIdentifier: (NSColor, [NSRect])] = [:]
+        for (p, c) in cells {
+            let r = NSRect(x: ox + CGFloat(p.x) * cell, y: oy + CGFloat(p.y) * cell, width: cell, height: cell)
+            fills[ObjectIdentifier(c), default: (c, [])].1.append(r)
+        }
+        return Array(groups.values) + Array(fills.values)
+    }
+
     func draw(_ ox: CGFloat, _ oy: CGFloat, cell: CGFloat) {
         var edge = Set<Cell>()
         for p in cells.keys {
@@ -332,6 +365,26 @@ final class PetView: NSView {
     var onDrag: ((NSPoint) -> Void)?   // new window origin while being carried
     var onDrop: ((CGFloat) -> Void)?  // passes the lift it had while carried
     var dangling = false
+    private var spriteCache: [String: [(NSColor, [NSRect])]] = [:]
+
+    private func paint(_ key: String, _ make: () -> PixelCanvas) {
+        let baked: [(NSColor, [NSRect])]
+        if let hit = spriteCache[key] { baked = hit } else {
+            baked = make().bake(PetView.ox, PetView.oy, cell: PetView.cell)
+            if spriteCache.count > 200 { spriteCache.removeAll() }
+            spriteCache[key] = baked
+        }
+        for (color, rects) in baked {
+            color.setFill()
+            NSGraphicsContext.current?.cgContext.fill(rects)
+        }
+    }
+    private var earFlick: Bool { sin(time * 0.06) > 0.75 }
+    private var swingKey: Int { dangling ? Int((sin(time * 0.12) * 6).rounded()) : 0 }
+    private func lower(_ step: Bool, _ air: Bool) { paint("L\(sleeping)\(dangling)\(step)\(air)") { lowerCanvas(step: step, airborne: air) } }
+    private func upper() { paint("U\(sleeping)\(mood)\(dangling)\(earFlick)") { upperCanvas() } }
+    private func paw() { paint("P\(sleeping)\(dangling)\(pose)") { pawCanvas() } }
+    private func carrot() { paint("C\(sleeping)\(dangling)\(treeStage)\(pose)\(swingKey)") { carrotCanvas() } }
     private var grab = NSPoint.zero
     private var didDrag = false
 
@@ -368,7 +421,7 @@ final class PetView: NSView {
         let s = min(treeStage, 6), L = PetView.carrotLength[s], R = PetView.carrotRadius[s]
         if sleeping { c.carrot(15, 2.4, dir: (0.5, -1), length: 1.5, radius: 0.7); return c }
         if dangling {
-            let swing = sin(time * 0.12) * 0.3
+            let swing = CGFloat(swingKey) / 20
             c.carrot(11.5, 2.5, dir: (swing, -1), length: L, radius: R)
             return c
         }
@@ -412,7 +465,7 @@ final class PetView: NSView {
             c.ellipse(11.6, 2.8, 1.8, 1.3, Pal.belly)
             return c
         }
-        let flick = sin(time * 0.06) > 0.75 ? 0.25 : 0
+        let flick = earFlick ? 0.25 : 0
         // upright bunny ears; they tip back and droop when it's sad
         let slope = mood >= 2 ? 1.1 : dangling ? 0.6 : 0.3 + flick
         ear(6.2, 12.4, steps: 6, slope: slope)
@@ -503,15 +556,12 @@ final class PetView: NSView {
         let ctx = NSGraphicsContext.current!.cgContext
         ctx.interpolationQuality = .none
         ctx.setShouldAntialias(false)
-        let ox = PetView.ox, oy = PetView.oy, cs = PetView.cell
+        let ox = PetView.ox
 
         if sleeping {
             ctx.saveGState()
             squish(ctx, 0.05 * sin(phase) + 0.03)
-            lowerCanvas(step: false, airborne: false).draw(ox, oy, cell: cs)
-            upperCanvas().draw(ox, oy, cell: cs)
-            carrotCanvas().draw(ox, oy, cell: cs)
-            pawCanvas().draw(ox, oy, cell: cs)
+            lower(false, false); upper(); carrot(); paw()
             drawFace()
             ctx.restoreGState()
             let zs: [(CGFloat, CGFloat)] = [(0, 0), (1.3, 1)]
@@ -546,29 +596,19 @@ final class PetView: NSView {
             let sway = sin(time * 0.15) * 0.06
             ctx.translateBy(x: PetView.ox + 42, y: 110); ctx.rotate(by: sway); ctx.translateBy(x: -(PetView.ox + 42), y: -110)
         }
-        // lean: steady when carrying it small, wobbling back under a shouldered one, hunched forward when dragging
-        let lean: CGFloat = 0
         let totter: CGFloat = pose == 1 ? (sin(time * 0.12) * 2).rounded() : 0
         ctx.translateBy(x: totter, y: 0)
 
-        let carrot = carrotCanvas(), lower = lowerCanvas(step: step, airborne: airborne)
-        let upper = upperCanvas(), paw = pawCanvas()
         switch dangling ? 0 : pose {
-        case 0:
-            lower.draw(ox, oy, cell: cs); upper.draw(ox, oy, cell: cs); drawFace()
-            carrot.draw(ox, oy, cell: cs); paw.draw(ox, oy, cell: cs)
-        case 1:
-            lower.draw(ox, oy, cell: cs); upper.draw(ox, oy, cell: cs); drawFace()
-            carrot.draw(ox, oy, cell: cs); paw.draw(ox, oy, cell: cs)
+        case 0, 1:
+            lower(step, airborne); upper(); drawFace(); carrot(); paw()
         default:
-            // the dragged carrot stays on the ground instead of leaning with the bunny
+            // the dragged carrot stays on the ground
             ctx.saveGState()
-            ctx.translateBy(x: ox + 44, y: 0)
-            ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: -lean, d: 1, tx: 0, ty: 0))
-            ctx.translateBy(x: -(ox + 44), y: step ? 1 : 0)
-            carrot.draw(ox, oy, cell: cs)
+            ctx.translateBy(x: 0, y: step ? 1 : 0)
+            carrot()
             ctx.restoreGState()
-            lower.draw(ox, oy, cell: cs); upper.draw(ox, oy, cell: cs); drawFace(); paw.draw(ox, oy, cell: cs)
+            lower(step, airborne); upper(); drawFace(); paw()
         }
         ctx.restoreGState()
         drawHearts()
@@ -612,6 +652,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var x: CGFloat = 200
     var dir: CGFloat = 1
     var pauseTicks = 0
+    var timer: Timer?
+
+    func startAnimating() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.tick() }
+        timer?.tolerance = 0.005
+    }
+
+    func stopAnimating() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// Redraw at 30fps while awake, ~6fps while napping (it barely moves).
+    func redrawIfDue() {
+        let every = pet.sleeping && !pet.dangling && airY == 0 ? 10 : 2
+        if Int(pet.time) % every == 0 || pet.dangling { pet.needsDisplay = true }
+    }
     var airY: CGFloat = 0   // height above the ground after being dropped
     var vy: CGFloat = 0
 
@@ -655,7 +713,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pet.hopTicks = PetView.hopLength
             pet.hearts.append(0)
         }
-        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.tick() }
+        startAnimating()
+
+        // Pause completely while the Mac sleeps, the screen is off, or the session is locked/switched away.
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.stopAnimating() }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.startAnimating() }
+        }
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in self?.stopAnimating() }
+        dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in self?.startAnimating() }
     }
 
     func togglePopover() {
@@ -707,8 +779,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if pet.blinkTicks > 0 { pet.blinkTicks -= 1 } else if Int.random(in: 0..<200) == 0 { pet.blinkTicks = 8 }
         if Int.random(in: 0..<150) == 0 { pet.glance = Int.random(in: -1...1) }
         pet.facingRight = dir > 0
-        window.setFrameOrigin(NSPoint(x: x, y: area.minY + airY))
-        pet.needsDisplay = true
+        let origin = NSPoint(x: x.rounded(), y: (area.minY + airY).rounded())
+        if Int(pet.time) % 2 == 0 && origin != window.frame.origin { window.setFrameOrigin(origin) } // move at 30fps
+        redrawIfDue()
     }
 }
 
