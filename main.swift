@@ -161,62 +161,70 @@ final class PetView: NSView {
         "G": NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.45, alpha: 1),
     ]
     static let body = [
-        "....DDDDDDDD....",
-        "..DDPPPPPPPPDD..",
-        ".DPPPPPPPPPPPPD.",
-        ".DPPPKWPPKWPPPD.",
-        "DPPPPKKPPKKPPPPD",
+        ".....DDDDDD.....",
+        "...DDPPPPPPDD...",
+        "..DPPPPPPPPPPD..",
+        ".DPWPPPPPPPPPPD.",
+        "DPPPPKPPPPKPPPPD",
         "DPPCCPPPPPPCCPPD",
         "DPPPPPPKKPPPPPPD",
         ".DPPPPPPPPPPPPD.",
-        "..DDPPPPPPPPDD..",
-        "....DDDDDDDD....",
+        "..DDDDDDDDDDDD..",
     ]
-    static let legsA = "...DDD....DDD..."
-    static let legsB = "....DDD..DDD...."
+    static let legsA = "...DD......DD..."
+    static let legsB = "....DD....DD...."
     static let sleep = [
-        "...DDDDDDDDDD...",
-        ".DDPPPPPPPPPPDD.",
-        "DPPPPKKPPKKPPPPD",
+        "....DDDDDDDD....",
+        "..DDPPPPPPPPDD..",
+        ".DPWPPPPPPPPPPD.",
+        "DPPPKKPPPPKKPPPD",
         "DPPCCPPPPPPCCPPD",
-        "DPPPPPPPPPPPPPPD",
         ".DDDDDDDDDDDDDD.",
     ]
     var blinkTicks = 0
     var treeStage = 0
     static let maxTreeStage = 6
 
-    /// Pixel tree on the pet's head. Grows one stage per hour the oldest open task waits.
+    /// Bonsai on the pet's head. Grows one stage per hour the oldest open task waits.
     private func drawTree(centerX: CGFloat, baseY: CGFloat) {
         let tp: CGFloat = 4
-        let trunk = NSColor(calibratedRed: 0.55, green: 0.36, blue: 0.22, alpha: 1)
-        let leaf = NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.45, alpha: 1)
-        let dark = NSColor(calibratedRed: 0.28, green: 0.60, blue: 0.35, alpha: 1)
-        let light = NSColor(calibratedRed: 0.70, green: 0.93, blue: 0.62, alpha: 1)
-        let bloom = NSColor(calibratedRed: 1.0, green: 0.85, blue: 0.92, alpha: 1)
+        let bark = NSColor(calibratedRed: 0.50, green: 0.32, blue: 0.20, alpha: 1)
+        let leaf = NSColor(calibratedRed: 0.40, green: 0.72, blue: 0.42, alpha: 1)
+        let dark = NSColor(calibratedRed: 0.24, green: 0.52, blue: 0.32, alpha: 1)
+        let light = NSColor(calibratedRed: 0.64, green: 0.88, blue: 0.56, alpha: 1)
+        let bloom = NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.84, alpha: 1)
         func dot(_ dx: Int, _ dy: Int, _ c: NSColor) {
             c.setFill()
             NSRect(x: centerX + CGFloat(dx) * tp - tp / 2, y: baseY + CGFloat(dy) * tp, width: tp, height: tp).fill()
         }
         let s = treeStage
-        if s == 0 { // little sprout
-            dot(0, 0, dark); dot(0, 1, leaf); dot(-1, 1, leaf); dot(1, 2, leaf)
-            return
-        }
+        if s == 0 { dot(0, 0, dark); dot(0, 1, leaf); dot(-1, 1, leaf); dot(1, 2, leaf); return }
+
+        // windy little trunk
+        let lean = [0, 0, 1, 1, 0, -1, -1, 0, 0]
         let h = s + 1
-        for y in 0..<h { dot(0, y, s >= 2 ? trunk : dark) }
-        let r = [0, 1, 2, 2, 3, 3, 4][s]
-        let cy = h + r - 1
-        for dy in -r...r {
-            for dx in -r...r where Double(dx * dx + dy * dy) <= Double(r * r) + Double(r) * 0.8 {
-                var c = leaf
-                if dx + dy <= -r { c = dark } else if dx - dy <= -r { c = light }
-                if s >= 5 && ((dx + 7) * 3 + (dy + 7) * 5) % 7 == 0 { c = bloom }
-                dot(dx, cy + dy, c)
-            }
+        for y in 0..<h { dot(lean[y], y, bark) }
+        if s >= 4 { dot(-1, 0, bark); dot(1, 0, bark) } // roots
+
+        // flat cloud pads: (height on trunk, sideways offset, half width)
+        let pads: [[(Int, Int, Int)]] = [
+            [],
+            [(2, 0, 1)],
+            [(3, 0, 2)],
+            [(4, 0, 2), (2, -3, 1)],
+            [(5, 0, 3), (2, -3, 2), (3, 3, 1)],
+            [(6, 0, 3), (2, -3, 2), (4, 3, 2)],
+            [(7, 0, 3), (2, -4, 2), (4, 4, 2)],
+        ]
+        for (y, dx, hw) in pads[s] {
+            let tx = lean[min(y, lean.count - 1)], cx = tx + dx
+            if dx != 0 { for x in min(tx, cx)...max(tx, cx) { dot(x, y - 1, bark) } }
+            for x in -hw...hw { dot(cx + x, y, leaf) }
+            if hw > 0 { for x in -(hw - 1)...(hw - 1) { dot(cx + x, y + 1, light) } }
+            dot(cx - hw, y, dark); dot(cx + hw, y, dark)
+            if s >= 5 && hw >= 2 { dot(cx - 1, y + 1, bloom); dot(cx + hw - 1, y, bloom) }
         }
     }
-
 
     private func drawSprite(_ rows: [String], originY: CGFloat) {
         let px = PetView.px
@@ -230,6 +238,12 @@ final class PetView: NSView {
         }
     }
 
+    /// Squash and stretch around the pet's feet so it looks squishy.
+    private func squish(_ ctx: CGContext, _ amount: CGFloat) {
+        let sx = 1 + amount, sy = 1 / sx
+        ctx.translateBy(x: 45, y: 0); ctx.scaleBy(x: sx, y: sy); ctx.translateBy(x: -45, y: 0)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let ctx = NSGraphicsContext.current!.cgContext
         ctx.interpolationQuality = .none
@@ -237,17 +251,16 @@ final class PetView: NSView {
         let px = PetView.px
 
         if sleeping {
-            let breathe: CGFloat = sin(phase) > 0 ? px : 0
-            var rows = PetView.sleep
-            if breathe > 0 { rows.insert(rows[1], at: 1) } // puff up when inhaling
-            drawSprite(rows, originY: 0)
-            drawTree(centerX: 5 + 8 * px, baseY: CGFloat(rows.count) * px)
-            // floating pixel z's
+            ctx.saveGState()
+            squish(ctx, 0.06 * sin(phase) + 0.04)
+            drawSprite(PetView.sleep, originY: 0)
+            drawTree(centerX: 45, baseY: CGFloat(PetView.sleep.count) * px)
+            ctx.restoreGState()
             let zs: [(CGFloat, CGFloat)] = [(0, 0), (1.3, 1)]
             for (i, (offset, big)) in zs.enumerated() {
                 let t = (phase / 3 + offset).truncatingRemainder(dividingBy: 2.6)
                 let s: CGFloat = big > 0 ? 3 : 2
-                let zx = 62 + t * 6 + CGFloat(i) * 4, zy = 46 + t * 10
+                let zx = 66 + t * 6 + CGFloat(i) * 4, zy = 34 + t * 10
                 PetView.colors["D"]!.withAlphaComponent(max(0, 1 - t / 2.6)).setFill()
                 NSRect(x: zx, y: zy + 2*s, width: 3*s, height: s).fill()
                 NSRect(x: zx + s, y: zy + s, width: s, height: s).fill()
@@ -258,12 +271,12 @@ final class PetView: NSView {
 
         if !facingRight { ctx.translateBy(x: bounds.width, y: 0); ctx.scaleBy(x: -1, y: 1) }
         let step = walking && Int(phase / 1.5) % 2 == 1
-        let bob: CGFloat = step ? px : 0
-        drawSprite([walking ? (step ? PetView.legsB : PetView.legsA) : PetView.legsA], originY: 0)
+        drawSprite([step ? PetView.legsB : PetView.legsA], originY: 0)
+        squish(ctx, walking ? 0.10 * sin(phase / 1.5 * .pi) : 0.03 * sin(phase))
         var body = PetView.body
-        if blinkTicks > 0 { body[3] = ".DPPPPPPPPPPPPD." }
-        drawSprite(body, originY: px + bob)
-        drawTree(centerX: 5 + 8 * px, baseY: px + bob + CGFloat(body.count) * px)
+        if blinkTicks > 0 { body[4] = "DPPPPPPPPPPPPPPD" }
+        drawSprite(body, originY: px)
+        drawTree(centerX: 45, baseY: px + CGFloat(body.count) * px)
     }
 
     override func mouseUp(with event: NSEvent) { onClick?() }
@@ -326,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if popover.isShown || pauseTicks > 0 {
             if pauseTicks > 0 { pauseTicks -= 1 }
             pet.walking = false
+            pet.phase += 0.06
         } else {
             pet.walking = true
             x += velocity
@@ -358,7 +372,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--preview") {
     NSRect(x: 0, y: 0, width: cell.width * CGFloat(frames.count), height: cell.height).fill()
     for (n, (stage, sleeping)) in frames.enumerated() {
         let v = PetView(frame: NSRect(origin: .zero, size: cell))
-        v.treeStage = stage; v.sleeping = sleeping; v.walking = false; v.phase = 1
+        v.treeStage = stage; v.sleeping = sleeping; v.walking = false; v.phase = 0.6
         ctx.saveGState(); ctx.translateBy(x: CGFloat(n) * cell.width, y: 0)
         v.draw(v.bounds)
         ctx.restoreGState()
