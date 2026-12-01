@@ -374,8 +374,10 @@ final class PetView: NSView {
             return c
         }
         if mood >= 2 { // ears flopped back
-            c.ball(7.5, 18.5, 4.5, 1.3); c.ellipse(7.5, 18.8, 3, 0.4, Pal.earPink)
-            c.ball(8.5, 17, 4, 1.2)
+            c.ball(9, 20.5, 1.4, 3.8); c.ellipse(9.3, 21, 0.5, 2.6, Pal.earPink)
+            c.ball(7.8, 23.6, 1.3, 1.3)
+            c.ball(13, 21, 1.4, 3.8); c.ellipse(13.3, 21.5, 0.5, 2.6, Pal.earPink)
+            c.ball(11.8, 24.1, 1.3, 1.3)
         } else {
             let tilt = sin(time * 0.06) > 0.7 ? 0.6 : 0
             c.ball(10.5, 21, 1.4, 4.6); c.ellipse(10.8, 21.5, 0.5, 3.2, Pal.earPink)
@@ -409,7 +411,7 @@ final class PetView: NSView {
         for x in [13, 16] {
             if blinkTicks > 0 { cell(x, 15, Pal.outline) } else { cell(x, 15, Pal.outline); cell(x, 16, Pal.outline) }
         }
-        cell(12, 14, Pal.blush); cell(17, 14, Pal.blush)
+        cell(11, 14, Pal.blush); cell(12, 14, Pal.blush); cell(17, 14, Pal.blush); cell(17, 13, Pal.blush)
         cell(15, 14, Pal.blush) // nose
         switch mood {
         case 0: cell(14, 13, Pal.outline); cell(16, 13, Pal.outline)
@@ -422,9 +424,9 @@ final class PetView: NSView {
         }
         if mood == 3 { // tears
             for x in [13, 16] {
-                for i in 0..<2 {
-                    let k = (time * 0.9 + CGFloat(i) * 24).truncatingRemainder(dividingBy: 48)
-                    Pal.tear.withAlphaComponent(max(0, 1 - k / 52)).setFill()
+                for i in 0..<1 {
+                    let k = (time * 0.6 + CGFloat(i) * 24).truncatingRemainder(dividingBy: 28)
+                    Pal.tear.withAlphaComponent(max(0, 1 - k / 30)).setFill()
                     NSRect(x: PetView.ox + CGFloat(x) * cs, y: PetView.oy + 15 * cs - 4 - k, width: 3, height: 4).fill()
                 }
             }
@@ -506,10 +508,9 @@ final class PetView: NSView {
         if hopTicks > 0 { wobble = hopT < 0.15 || hopT > 0.85 ? 0.14 : -0.10 }
         squish(ctx, wobble + CGFloat(mood) * 0.02)
         // lean: steady when carrying it small, wobbling back under a shouldered one, hunched forward when dragging
-        let lean: CGFloat = [0, -0.10 + 0.06 * sin(time * 0.12), 0.22][pose]
-        ctx.translateBy(x: ox + 44, y: 0)
-        ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: lean, d: 1, tx: 0, ty: 0))
-        ctx.translateBy(x: -(ox + 44), y: 0)
+        let lean: CGFloat = 0
+        let totter: CGFloat = pose == 1 ? (sin(time * 0.12) * 2).rounded() : 0
+        ctx.translateBy(x: totter, y: 0)
 
         let carrot = carrotCanvas(), lower = lowerCanvas(step: step, airborne: airborne)
         let upper = upperCanvas(), paw = pawCanvas()
