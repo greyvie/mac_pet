@@ -61,6 +61,11 @@ enum Pal {
     static let outline = rgb(0.22, 0.12, 0.18)
     static let blush = rgb(1.0, 0.42, 0.62)
     static let tear = rgb(0.55, 0.78, 1.0)
+    static let fur = rgb(1.0, 0.97, 0.94)
+    static let earPink = rgb(1.0, 0.70, 0.80)
+    static let carrot = rgb(1.0, 0.56, 0.18)
+    static let carrotDark = rgb(0.86, 0.40, 0.10)
+    static let carrotLight = rgb(1.0, 0.74, 0.40)
     static let bark = rgb(0.50, 0.32, 0.20)
     static let barkDark = rgb(0.34, 0.21, 0.13)
     static let barkLight = rgb(0.64, 0.44, 0.28)
@@ -243,78 +248,76 @@ final class PetView: NSView {
     static let px: CGFloat = 5
     static let maxTreeStage = 6
     static let hopLength = 22
-    static let colors: [Character: NSColor] = ["P": Pal.pink, "O": Pal.outline, "G": Pal.leaf, "g": Pal.leafDark, "L": Pal.leafLight]
+    static let colors: [Character: NSColor] = ["F": Pal.fur, "I": Pal.earPink, "O": Pal.outline]
+    static let ox: CGFloat = 70 // bunny sits at the front; the carrot trails behind it
 
     /// 0 happy, 1 meh, 2 sad, 3 crying. Gets sadder as the tree grows.
     var mood: Int { [0, 0, 1, 1, 2, 2, 3][min(treeStage, 6)] }
 
     static let body = [
-        "..OOOO..........",
-        ".OLLGGO.........",
-        "OLGGGGGOOOOO....",
-        "OGGgGGOPPPPPOO..",
-        "OgGGgOPPPPPPPPO.",
-        ".OgOPPPPPPPPPPPO",
-        ".OPPPPPPPPPPPPPO",
-        "OPPPPPPPPPPPPPPO",
-        "OPPPPPPPPPPPPPPO",
-        ".OPPPPPPPPPPPPO.",
+        ".......OO...OO..",
+        "......OIFO.OFIO.",
+        "......OIFO.OFIO.",
+        "......OIFO.OFIO.",
+        ".......OFOOOFO..",
+        "....OOOFFFFFFOO.",
+        "...OFFFFFFFFFFFO",
+        "..OFFFFFFFFFFFFO",
+        ".OFFFFFFFFFFFFFO",
+        "OFFFFFFFFFFFFFFO",
+        "OFFFFFFFFFFFFFFO",
+        ".OFFFFFFFFFFFFO.",
         "..OOOOOOOOOOOO..",
     ]
-    static let legsA = "..OO......OO...."
-    static let legsB = "...OO....OO....."
+    /// Same bunny with its ears flopped down, for when it's feeling low.
+    static let droopy: [String] = {
+        var b = body
+        b[0] = "................"; b[1] = "................"; b[2] = "................"
+        b[3] = "...OOOOOO......."
+        b[4] = "..OIIFFFOOO....."
+        return b
+    }()
+    static let legsA = "...OO.....OO...."
+    static let legsB = "....OO...OO....."
     static let sleep = [
-        "..OOOO..........",
-        ".OLGGGOOOOOOO...",
-        "OgGGgOPPPPPPPOO.",
-        "OGgOPPPPPPPPPPPO",
-        "OPPPPPPPPPPPPPPO",
+        "...OOOOOO.......",
+        "..OIIFFFOOOOOO..",
+        ".OFFFFFFFFFFFFO.",
+        "OFFFFFFFFFFFFFFO",
+        "OFFFFFFFFFFFFFFO",
         ".OOOOOOOOOOOOOO.",
     ]
 
-    /// Where the bonsai sprouts from the leafy cap, in view x (cap sits at the back).
-    var treeX: CGFloat { sleeping || facingRight ? 25 : 65 }
+    /// Where the to-do popover points: the bunny's head.
+    var treeX: CGFloat { sleeping || facingRight ? PetView.ox + 55 : bounds.width - PetView.ox - 55 }
+    var treeTopY: CGFloat { sleeping ? CGFloat(PetView.sleep.count) * PetView.px : PetView.px * CGFloat(PetView.body.count + 1) }
 
-    /// Height (in view points) of the top of the head tree, so the to-do list can point at it.
-    var treeTopY: CGFloat {
-        let base = sleeping ? CGFloat(PetView.sleep.count) * PetView.px : PetView.px * CGFloat(PetView.body.count + 1)
-        return base + (treeStage == 0 ? 12 : CGFloat(treeStage + 3) * 4)
-    }
-
-    private func drawTree(centerX: CGFloat, baseY: CGFloat) {
+    /// The carrot it drags along. Gets bigger with every unfinished task.
+    private func drawCarrot(bump: CGFloat) {
         let tp: CGFloat = 4
-        func dot(_ dx: Int, _ dy: Int, _ c: NSColor) {
-            c.setFill()
-            NSRect(x: centerX + CGFloat(dx) * tp - tp / 2, y: baseY + CGFloat(dy) * tp, width: tp, height: tp).fill()
-        }
         let s = treeStage
-        if s == 0 {
-            let flick = sin(time * 0.05) > 0.6 ? 1 : 0
-            dot(0, 0, Pal.leafDark); dot(0, 1, Pal.leaf); dot(-1, 1 + flick, Pal.leaf); dot(1, 2, Pal.leaf)
-            return
+        let length = 3 + s * 2, thick = 2 + (s + 1) / 2
+        let topX = PetView.ox - 6           // leafy end, right behind the bunny
+        let midY = CGFloat(thick) * tp / 2 + 2 + bump
+        func dot(_ x: CGFloat, _ y: CGFloat, _ c: NSColor) { c.setFill(); NSRect(x: x, y: y, width: tp, height: tp).fill() }
+        for i in 0..<length {
+            let t = CGFloat(thick) * (1 - CGFloat(i) / CGFloat(length + 1))
+            let h = max(1, Int(t.rounded()))
+            let x = topX - CGFloat(i + 1) * tp
+            for j in 0..<h {
+                let y = midY - CGFloat(h) * tp / 2 + CGFloat(j) * tp
+                var c = Pal.carrot
+                if j == h - 1 && h > 1 { c = Pal.carrotLight }
+                if j == 0 && h > 1 { c = Pal.carrotDark }
+                if i % 3 == 1 && j == h / 2 && h > 2 { c = Pal.carrotDark } // ridges
+                dot(x, y, c)
+            }
         }
-        let lean = [0, 0, 1, 1, 0, -1, -1, 0, 0]
-        let h = s + 1
-        for y in 0..<h { dot(lean[y], y, Pal.bark) }
-        if s >= 4 { dot(-1, 0, Pal.bark); dot(1, 0, Pal.bark) }
-
-        let pads: [[(Int, Int, Int)]] = [
-            [],
-            [(2, 0, 1)],
-            [(3, 0, 2)],
-            [(4, 0, 2), (2, -3, 1)],
-            [(5, 0, 3), (2, -3, 2), (3, 3, 1)],
-            [(6, 0, 3), (2, -3, 2), (4, 3, 2)],
-            [(7, 0, 3), (2, -4, 2), (4, 4, 2)],
-        ]
-        for (y, dx, hw) in pads[s] {
-            let sway = Int((sin(time * 0.03 + CGFloat(y)) * 0.8).rounded())
-            let tx = lean[min(y, lean.count - 1)], cx = tx - dx + sway
-            if cx != tx { for x in min(tx, cx)...max(tx, cx) { dot(x, y - 1, Pal.bark) } }
-            for x in -hw...hw { dot(cx + x, y, Pal.leaf) }
-            if hw > 0 { for x in -(hw - 1)...(hw - 1) { dot(cx + x, y + 1, Pal.leafLight) } }
-            dot(cx - hw, y, Pal.leafDark); dot(cx + hw, y, Pal.leafDark)
-            if s >= 5 && hw >= 2 { dot(cx - 1, y + 1, Pal.bloom); dot(cx + hw - 1, y, Pal.bloom) }
+        // leafy top, sticking up toward the bunny
+        let leafSize = 1 + s / 3
+        for k in 0..<(2 + leafSize) {
+            dot(topX, midY - tp / 2 + CGFloat(k) * tp, k % 2 == 0 ? Pal.leaf : Pal.leafDark)
+            dot(topX + tp, midY + CGFloat(k) * tp, Pal.leafLight)
         }
     }
 
@@ -325,53 +328,46 @@ final class PetView: NSView {
             for (c, ch) in row.enumerated() {
                 guard let color = PetView.colors[ch] else { continue }
                 color.setFill()
-                NSRect(x: 5 + CGFloat(c) * px, y: y, width: px, height: px).fill()
+                NSRect(x: PetView.ox + CGFloat(c) * px, y: y, width: px, height: px).fill()
             }
         }
     }
 
     private func drawFace(originY: CGFloat) {
         let px = PetView.px, rows = PetView.body.count
-        func cellX(_ c: Int) -> CGFloat { 5 + CGFloat(c) * px }
+        func cellX(_ c: Int) -> CGFloat { PetView.ox + CGFloat(c) * px }
         func cellY(_ r: Int) -> CGFloat { originY + CGFloat(rows - 1 - r) * px }
         func cell(_ c: Int, _ r: Int, _ color: NSColor) {
             color.setFill(); NSRect(x: cellX(c), y: cellY(r), width: px, height: px).fill()
         }
         // solid black eyes
-        for c in [7, 11] {
-            if blinkTicks > 0 {
-                cell(c, 7, Pal.outline); cell(c + 1, 7, Pal.outline)
-            } else {
-                for (dc, dr) in [(0, 0), (1, 0), (0, 1), (1, 1)] { cell(c + dc, 6 + dr, Pal.outline) }
-                if mood == 3 { Pal.tear.setFill(); NSRect(x: cellX(c), y: cellY(7), width: px, height: 2).fill() }
-            }
+        for c in [9, 13] {
+            if blinkTicks > 0 { cell(c, 9, Pal.outline) } else { cell(c, 8, Pal.outline); cell(c, 9, Pal.outline) }
         }
-        cell(6, 8, Pal.blush); cell(13, 8, Pal.blush)
-
+        cell(8, 10, Pal.blush); cell(14, 10, Pal.blush)
+        cell(11, 9, Pal.blush) // nose
         switch mood {
-        case 0: cell(9, 8, Pal.blush); cell(10, 8, Pal.blush); cell(8, 8, Pal.outline); cell(11, 8, Pal.outline)
-                cell(9, 9, Pal.outline); cell(10, 9, Pal.outline)
-        case 1: cell(9, 8, Pal.blush); cell(10, 8, Pal.blush)
+        case 0: cell(10, 10, Pal.outline); cell(12, 10, Pal.outline)
+        case 1: cell(11, 10, Pal.outline)
         default:
-            cell(9, 8, Pal.outline); cell(10, 8, Pal.outline); cell(8, 9, Pal.outline); cell(11, 9, Pal.outline)
-            if mood == 3 && Int(time / 8) % 2 == 0 { cell(9, 9, Pal.outline); cell(10, 9, Pal.outline) }
+            cell(11, 10, Pal.outline); cell(10, 11, Pal.outline); cell(12, 11, Pal.outline)
         }
         if mood >= 2 { // worried brows
-            cell(7, 5, Pal.outline); cell(8, 4, Pal.outline)
-            cell(12, 5, Pal.outline); cell(11, 4, Pal.outline)
+            cell(9, 7, Pal.outline); cell(10, 6, Pal.outline)
+            cell(13, 7, Pal.outline); cell(12, 6, Pal.outline)
         }
         if mood == 3 { // streaming tears
-            for c in [7, 12] {
+            for c in [9, 13] {
                 for i in 0..<2 {
                     let k = (time * 0.9 + CGFloat(i) * 22).truncatingRemainder(dividingBy: 44)
                     Pal.tear.withAlphaComponent(max(0, 1 - k / 50)).setFill()
-                    NSRect(x: cellX(c) + 1, y: cellY(7) - 4 - k, width: 3, height: 4).fill()
+                    NSRect(x: cellX(c) + 1, y: cellY(9) - 4 - k, width: 3, height: 4).fill()
                 }
             }
         } else if treeStage == 5 { // nervous sweat
             let k = (time * 0.4).truncatingRemainder(dividingBy: 30)
             Pal.tear.withAlphaComponent(1 - k / 30).setFill()
-            NSRect(x: cellX(14), y: cellY(3) - k, width: 4, height: 5).fill()
+            NSRect(x: cellX(15), y: cellY(5) - k, width: 4, height: 5).fill()
         }
     }
 
@@ -381,7 +377,7 @@ final class PetView: NSView {
             Pal.blush.withAlphaComponent(max(0, 1 - age / 60)).setFill()
             for (r, row) in shape.enumerated() {
                 for (c, ch) in row.enumerated() where ch == "#" {
-                    NSRect(x: 56 + CGFloat(c) * 3 + sin(age * 0.2) * 3, y: 58 + age + CGFloat(3 - r) * 3,
+                    NSRect(x: PetView.ox + 51 + CGFloat(c) * 3 + sin(age * 0.2) * 3, y: 58 + age + CGFloat(3 - r) * 3,
                            width: 3, height: 3).fill()
                 }
             }
@@ -391,7 +387,8 @@ final class PetView: NSView {
     /// Squash and stretch around the feet so it looks squishy.
     private func squish(_ ctx: CGContext, _ amount: CGFloat) {
         let sx = 1 + amount, sy = 1 / sx
-        ctx.translateBy(x: 45, y: 0); ctx.scaleBy(x: sx, y: sy); ctx.translateBy(x: -45, y: 0)
+        let cx = PetView.ox + 40
+        ctx.translateBy(x: cx, y: 0); ctx.scaleBy(x: sx, y: sy); ctx.translateBy(x: -cx, y: 0)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -401,22 +398,22 @@ final class PetView: NSView {
         let px = PetView.px
 
         if sleeping {
+            drawCarrot(bump: 0)
             ctx.saveGState()
             squish(ctx, 0.06 * sin(phase) + 0.04)
             drawSprite(PetView.sleep, originY: 0)
-            for c in [8, 9, 12, 13] { // closed happy eyes
-                Pal.ink.setFill(); NSRect(x: 5 + CGFloat(c) * px, y: 2 * px, width: px, height: px).fill()
+            for c in [9, 10, 12, 13] { // closed happy eyes
+                Pal.ink.setFill(); NSRect(x: PetView.ox + CGFloat(c) * px, y: 2 * px, width: px, height: px).fill()
             }
-            for c in [7, 14] {
-                Pal.blush.setFill(); NSRect(x: 5 + CGFloat(c) * px, y: px, width: px, height: px).fill()
+            for c in [8, 14] {
+                Pal.blush.setFill(); NSRect(x: PetView.ox + CGFloat(c) * px, y: px, width: px, height: px).fill()
             }
-            drawTree(centerX: 25, baseY: CGFloat(PetView.sleep.count) * px)
             ctx.restoreGState()
             let zs: [(CGFloat, CGFloat)] = [(0, 0), (1.3, 1)]
             for (i, (offset, big)) in zs.enumerated() {
                 let t = (phase / 3 + offset).truncatingRemainder(dividingBy: 2.6)
                 let s: CGFloat = big > 0 ? 3 : 2
-                let zx = 66 + t * 6 + CGFloat(i) * 4, zy = 34 + t * 10
+                let zx = PetView.ox + 61 + t * 6 + CGFloat(i) * 4, zy = 34 + t * 10
                 Pal.pinkDark.withAlphaComponent(max(0, 1 - t / 2.6)).setFill()
                 NSRect(x: zx, y: zy + 2 * s, width: 3 * s, height: s).fill()
                 NSRect(x: zx + s, y: zy + s, width: s, height: s).fill()
@@ -430,16 +427,16 @@ final class PetView: NSView {
         let hop = hopTicks > 0 ? sin(.pi * hopT) * 18 : 0
         ctx.saveGState()
         if !facingRight { ctx.translateBy(x: bounds.width, y: 0); ctx.scaleBy(x: -1, y: 1) }
-        ctx.translateBy(x: 0, y: hop)
         let step = walking && Int(phase / 1.5) % 2 == 1
+        drawCarrot(bump: step ? 1 : 0)
+        ctx.translateBy(x: 0, y: hop)
         drawSprite([step && hop == 0 ? PetView.legsB : PetView.legsA], originY: 0)
         let slump = CGFloat(mood) * 0.03
         let wobble = walking ? 0.10 * sin(phase / 1.5 * .pi) : 0.03 * sin(time * 0.08)
         let launch: CGFloat = hopTicks > 0 ? (hopT < 0.15 || hopT > 0.85 ? 0.12 : -0.10) : 0
         squish(ctx, wobble + slump + launch)
-        drawSprite(PetView.body, originY: px)
+        drawSprite(mood >= 2 ? PetView.droopy : PetView.body, originY: px)
         drawFace(originY: px)
-        drawTree(centerX: 25, baseY: px * CGFloat(PetView.body.count + 1))
         ctx.restoreGState()
         drawHearts()
     }
@@ -462,7 +459,7 @@ final class PetWindow: NSWindow {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: PetWindow!
-    let pet = PetView(frame: NSRect(x: 0, y: 0, width: 90, height: 170))
+    let pet = PetView(frame: NSRect(x: 0, y: 0, width: 160, height: 110))
     let popover = NSPopover()
     let store = TodoStore()
     var x: CGFloat = 200
@@ -537,7 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// `./MacPet --preview out.png` renders every tree stage, then exits.
 func renderPreview(to out: String) {
-    let cell = NSSize(width: 90, height: 170), scale: CGFloat = 2
+    let cell = NSSize(width: 160, height: 110), scale: CGFloat = 2
     let frames: [(Int, Bool)] = (0...PetView.maxTreeStage).map { ($0, false) } + [(0, true)]
     let width = cell.width * CGFloat(frames.count), height = cell.height
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(height * scale),
