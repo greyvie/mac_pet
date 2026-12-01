@@ -11,7 +11,7 @@ A little pink pixel critter with a leafy cap on its back that naps at the bottom
 ./MacPet &
 ```
 
-- **Click** the pet: a wooden to-do board grows out of its bonsai. Type and press Return to add, click a row to tick it off, click X to delete, Esc or click away to close.
+- **Click** the pet: open/close the to-do list
 - **Right-click** the pet: quit
 
 The bonsai on its head grows one stage for every unfinished task, up to a blossoming tree at 6 or more. Finish tasks and it shrinks back down. The more the tree grows, the sadder the pet gets, from happy hops to worried brows to tears. Ticking a task off gets you a hop and a heart.

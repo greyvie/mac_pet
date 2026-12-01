@@ -130,192 +130,100 @@ enum PixelFont {
     }
 }
 
-// MARK: - To-do board (grows out of the bonsai)
+// MARK: - Todo list UI
 
-final class PanelView: NSView {
+final class TodoViewController: NSViewController {
     let store: TodoStore
-    var stage = 0
-    var trunkX: CGFloat = PanelView.W / 2
-    var draft = ""
-    var scroll = 0
-    var cursorOn = true
-    var onClose: (() -> Void)?
-    var onChange: (() -> Void)?
+    private let stack = NSStackView()
+    private let field = NSTextField()
 
-    static let W: CGFloat = 280
-    static let maxRows = 8
-    let fs: CGFloat = 2
-    let rowH: CGFloat = 18
-    let p: CGFloat = 4 // chunky pixel for wood and leaves
-
-    init(store: TodoStore) { self.store = store; super.init(frame: .zero) }
+    init(store: TodoStore) { self.store = store; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func loadView() {
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 340))
 
-    var visibleRows: Int { min(max(store.items.count, 1), PanelView.maxRows) }
-    let boardTop: CGFloat = 16
-    var listTop: CGFloat { boardTop + 44 }
-    var inputTop: CGFloat { listTop + CGFloat(visibleRows) * rowH + 6 }
-    var boardBottom: CGFloat { inputTop + 22 + 14 }
-    var totalHeight: CGFloat { boardBottom + 24 }
+        let title = NSTextField(labelWithString: "To-do")
+        title.font = .boldSystemFont(ofSize: 15)
 
-    private func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: NSColor) {
-        c.setFill(); NSRect(x: x, y: y, width: w, height: h).fill()
+        field.placeholderString = "Add a task and press Return"
+        field.target = self
+        field.action = #selector(addItem)
+
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+
+        let doc = FlippedView()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(stack)
+
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.documentView = doc
+
+        for v in [title, field, scroll] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            title.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
+            title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            field.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
+            field.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            field.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            scroll.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 8),
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
+            doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            doc.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            doc.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            stack.topAnchor.constraint(equalTo: doc.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+        ])
+        view = root
+        reload()
     }
 
-    private func leafPad(cx: CGFloat, y: CGFloat, hw: Int, seed: Int) {
-        for i in -(hw - 1)...(hw - 1) { box(cx + CGFloat(i) * p - p / 2, y - p, p, p, Pal.leafLight) }
-        for i in -hw...hw { box(cx + CGFloat(i) * p - p / 2, y, p, p, Pal.leaf) }
-        for i in -(hw - 1)...(hw - 1) { box(cx + CGFloat(i) * p - p / 2, y + p, p, p, Pal.leafDark) }
-        box(cx - CGFloat(hw) * p - p / 2, y, p, p, Pal.leafDark)
-        box(cx + CGFloat(hw) * p - p / 2, y, p, p, Pal.leafDark)
-        if stage >= 5 {
-            box(cx - p - p / 2, y - p, p, p, Pal.bloom)
-            box(cx + CGFloat((seed % 3) + 1) * p - p / 2, y, p, p, Pal.bloom)
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSGraphicsContext.current?.cgContext.setShouldAntialias(false)
-        let W = bounds.width
-
-        // trunk down to the pet's tree
-        let tx = (trunkX / p).rounded() * p
-        var y = boardBottom - p
-        while y < bounds.height {
-            box(tx - p, y, p, p, Pal.barkLight)
-            box(tx, y, p, p, Pal.bark)
-            box(tx + p, y, p, p, Pal.barkDark)
-            y += p
-        }
-
-        // board
-        box(8, boardTop, W - 16, boardBottom - boardTop, Pal.wood)
-        var gy = boardTop + 10
-        var n = 0
-        while gy < boardBottom - 8 {
-            box(18 + CGFloat(n % 3) * 24, gy, W * 0.35, 2, Pal.woodGrain)
-            box(W * 0.55 + CGFloat(n % 2) * 18, gy + 6, W * 0.25, 2, Pal.woodGrain)
-            gy += 14; n += 1
-        }
-        box(8, boardTop, W - 16, p, Pal.barkDark)
-        box(8, boardBottom - p, W - 16, p, Pal.barkDark)
-        box(8, boardTop, p, boardBottom - boardTop, Pal.barkDark)
-        box(W - 8 - p, boardTop, p, boardBottom - boardTop, Pal.barkDark)
-
-        // foliage draped over the board
-        leafPad(cx: W * 0.17, y: boardTop - 4, hw: 5, seed: 1)
-        leafPad(cx: W * 0.52, y: boardTop - 8, hw: 7, seed: 2)
-        leafPad(cx: W * 0.85, y: boardTop - 4, hw: 4, seed: 3)
-        leafPad(cx: 10, y: boardTop + (boardBottom - boardTop) * 0.55, hw: 2, seed: 4)
-        leafPad(cx: W - 10, y: boardTop + (boardBottom - boardTop) * 0.35, hw: 2, seed: 5)
-
-        // header
-        PixelFont.draw("TO-DO", x: 22, y: boardTop + 14, s: 3, color: Pal.cream)
-        let open = store.openCount
-        let status = open == 0 ? "ALL DONE!" : "\(open) LEFT"
-        PixelFont.draw(status, x: W - 22 - PixelFont.width(status, fs), y: boardTop + 18, s: fs, color: Pal.creamDim)
-        box(20, listTop - 8, W - 40, 2, Pal.woodGrain)
-
-        // rows
-        let maxChars = Int((W - 40 - 60) / (4 * fs))
+    func reload() {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if store.items.isEmpty {
-            PixelFont.draw("NOTHING TO DO :)", x: 22, y: listTop + 2, s: fs, color: Pal.creamDim)
+            stack.addArrangedSubview(NSTextField(labelWithString: "Nothing to do. Nice!"))
         }
-        for (row, i) in visibleIndices.enumerated() {
-            let item = store.items[i]
-            let ry = listTop + CGFloat(row) * rowH
-            box(20, ry, 12, 12, Pal.barkDark)
-            box(22, ry + 2, 8, 8, item.done ? Pal.leafLight : Pal.cream)
+        for (i, item) in store.items.enumerated() {
+            let check = NSButton(checkboxWithTitle: item.text, target: self, action: #selector(toggle(_:)))
+            check.state = item.done ? .on : .off
+            check.tag = i
             if item.done {
-                for (dx, dy) in [(0, 4), (2, 6), (4, 4), (6, 2)] as [(CGFloat, CGFloat)] {
-                    box(22 + dx, ry + dy, 2, 2, Pal.leafDark)
-                }
+                check.attributedTitle = NSAttributedString(string: item.text, attributes: [
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .foregroundColor: NSColor.secondaryLabelColor])
             }
-            let text = PixelFont.fit(item.text, chars: maxChars)
-            PixelFont.draw(text, x: 40, y: ry + 1, s: fs, color: item.done ? Pal.creamDim : Pal.cream)
-            if item.done { box(38, ry + 5, PixelFont.width(text, fs) + 4, 2, Pal.creamDim) }
-            PixelFont.draw("X", x: W - 32, y: ry + 1, s: fs, color: Pal.bloom)
-        }
-        if store.items.count > PanelView.maxRows {
-            let more = "\(scroll + 1)-\(scroll + visibleRows)/\(store.items.count)"
-            PixelFont.draw(more, x: W - 22 - PixelFont.width(more, 1.5), y: listTop - 18, s: 1.5, color: Pal.creamDim)
-        }
-
-        // input
-        box(18, inputTop, W - 36, 22, Pal.barkDark)
-        box(20, inputTop + 2, W - 40, 18, Pal.woodInset)
-        let inputChars = Int((W - 56) / (4 * fs))
-        if draft.isEmpty {
-            PixelFont.draw("TYPE A TASK + ENTER", x: 26, y: inputTop + 6, s: fs, color: Pal.creamDim)
-        }
-        let shown = draft.count > inputChars ? String(draft.suffix(inputChars)) : draft
-        PixelFont.draw(shown, x: 26, y: inputTop + 6, s: fs, color: Pal.cream)
-        if cursorOn {
-            box(26 + PixelFont.width(shown, fs) + (shown.isEmpty ? 0 : 2), inputTop + 5, 2, 12, Pal.cream)
+            let del = NSButton(title: "✕", target: self, action: #selector(remove(_:)))
+            del.bezelStyle = .inline
+            del.tag = i
+            let row = NSStackView(views: [check, NSView(), del])
+            row.translatesAutoresizingMaskIntoConstraints = false
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
     }
 
-    var visibleIndices: Range<Int> {
-        let lo = min(scroll, max(0, store.items.count - PanelView.maxRows))
-        return lo..<min(store.items.count, lo + PanelView.maxRows)
+    @objc func addItem() {
+        let t = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        store.add(t); field.stringValue = ""; reload()
     }
-
-    private func changed() { needsDisplay = true; onChange?() }
-
-    override func mouseDown(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        window?.makeFirstResponder(self)
-        for (row, i) in visibleIndices.enumerated() {
-            let ry = listTop + CGFloat(row) * rowH - 3
-            guard pt.y >= ry && pt.y < ry + rowH else { continue }
-            if pt.x >= bounds.width - 44 { store.remove(i) } else { store.toggle(i) }
-            scroll = min(scroll, max(0, store.items.count - PanelView.maxRows))
-            changed(); return
-        }
-    }
-
-    override func scrollWheel(with e: NSEvent) {
-        let maxScroll = max(0, store.items.count - PanelView.maxRows)
-        if e.scrollingDeltaY < 0 { scroll = min(maxScroll, scroll + 1) }
-        else if e.scrollingDeltaY > 0 { scroll = max(0, scroll - 1) }
-        needsDisplay = true
-    }
-
-    override func keyDown(with e: NSEvent) {
-        if e.modifierFlags.contains(.command) {
-            if e.charactersIgnoringModifiers == "v", let s = NSPasteboard.general.string(forType: .string) {
-                draft += s.replacingOccurrences(of: "\n", with: " ")
-            } else if e.charactersIgnoringModifiers == "w" { onClose?() }
-            needsDisplay = true; return
-        }
-        switch e.keyCode {
-        case 53: onClose?()
-        case 36, 76:
-            let t = draft.trimmingCharacters(in: .whitespaces)
-            if !t.isEmpty {
-                store.add(t); draft = ""
-                scroll = max(0, store.items.count - PanelView.maxRows)
-                changed()
-            }
-        case 51: if !draft.isEmpty { draft.removeLast() }
-        default:
-            if let c = e.characters, !c.isEmpty,
-               c.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value != 127 && $0.value < 0xF700 }) {
-                draft += c
-            }
-        }
-        cursorOn = true
-        needsDisplay = true
-    }
+    @objc func toggle(_ s: NSButton) { store.toggle(s.tag); reload() }
+    @objc func remove(_ s: NSButton) { store.remove(s.tag); reload() }
 }
 
-final class PanelWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-}
+final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
 // MARK: - Pet
 
@@ -367,7 +275,7 @@ final class PetView: NSView {
     /// Where the bonsai sprouts from the leafy cap, in view x (cap sits at the back).
     var treeX: CGFloat { sleeping || facingRight ? 25 : 65 }
 
-    /// Height (in view points) of the top of the head tree, so the board can grow from it.
+    /// Height (in view points) of the top of the head tree, so the to-do list can point at it.
     var treeTopY: CGFloat {
         let base = sleeping ? CGFloat(PetView.sleep.count) * PetView.px : PetView.px * CGFloat(PetView.body.count + 1)
         return base + (treeStage == 0 ? 12 : CGFloat(treeStage + 3) * 4)
@@ -557,29 +465,26 @@ final class PetWindow: NSWindow {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: PetWindow!
-    var panel: PanelWindow!
     let pet = PetView(frame: NSRect(x: 0, y: 0, width: 90, height: 170))
+    let popover = NSPopover()
     let store = TodoStore()
-    lazy var board = PanelView(store: store)
-    var outsideClick: Any?
     var x: CGFloat = 200
     var dir: CGFloat = 1
     var pauseTicks = 0
 
     func applicationDidFinishLaunching(_ n: Notification) {
         window = PetWindow(contentRect: pet.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        configure(window)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
         window.contentView = pet
         window.orderFrontRegardless()
 
-        panel = PanelWindow(contentRect: NSRect(x: 0, y: 0, width: PanelView.W, height: 200),
-                            styleMask: .borderless, backing: .buffered, defer: false)
-        configure(panel)
-        panel.contentView = board
-        board.onClose = { [weak self] in self?.hideBoard() }
-        board.onChange = { [weak self] in self?.positionBoard() }
-
-        pet.onClick = { [weak self] in self?.toggleBoard() }
+        popover.behavior = .transient
+        popover.contentViewController = TodoViewController(store: store)
+        pet.onClick = { [weak self] in self?.togglePopover() }
         store.onComplete = { [weak self] in
             guard let pet = self?.pet else { return }
             pet.hopTicks = PetView.hopLength
@@ -588,40 +493,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.tick() }
     }
 
-    private func configure(_ w: NSWindow) {
-        w.isOpaque = false
-        w.backgroundColor = .clear
-        w.hasShadow = false
-        w.level = .floating
-        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-    }
-
-    func toggleBoard() { panel.isVisible ? hideBoard() : showBoard() }
-
-    func showBoard() {
-        positionBoard()
+    func togglePopover() {
+        if popover.isShown { popover.close(); return }
         NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(board)
-        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.hideBoard()
-        }
-    }
-
-    func hideBoard() {
-        panel.orderOut(nil)
-        if let m = outsideClick { NSEvent.removeMonitor(m); outsideClick = nil }
-    }
-
-    func positionBoard() {
-        board.stage = pet.treeStage
-        let W = PanelView.W, H = board.totalHeight
-        let area = (window.screen ?? NSScreen.main!).visibleFrame
-        let petCenter = window.frame.minX + pet.treeX
-        let bx = min(max(petCenter - W / 2, area.minX), area.maxX - W)
-        board.trunkX = petCenter - bx
-        panel.setFrame(NSRect(x: bx, y: window.frame.minY + pet.treeTopY - 4, width: W, height: H), display: true)
-        board.needsDisplay = true
+        (popover.contentViewController as? TodoViewController)?.reload()
+        let anchor = NSRect(x: pet.treeX - 10, y: 0, width: 20, height: pet.treeTopY)
+        popover.show(relativeTo: anchor, of: pet, preferredEdge: .maxY)
     }
 
     func tick() {
@@ -638,7 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if pet.sleeping {
             pet.walking = false
             pet.phase += 0.04
-        } else if panel.isVisible || pauseTicks > 0 {
+        } else if popover.isShown || pauseTicks > 0 {
             if pauseTicks > 0 { pauseTicks -= 1 }
             pet.walking = false
         } else {
@@ -655,29 +532,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Int.random(in: 0..<150) == 0 { pet.glance = Int.random(in: -1...1) }
         pet.facingRight = dir > 0
         window.setFrameOrigin(NSPoint(x: x, y: area.minY))
-        if panel.isVisible {
-            positionBoard()
-            if Int(pet.time) % 30 == 0 { board.cursorOn.toggle() }
-        }
         pet.needsDisplay = true
     }
 }
 
 // MARK: - Preview
 
-/// `./MacPet --preview out.png` renders every tree stage plus the to-do board, then exits.
+/// `./MacPet --preview out.png` renders every tree stage, then exits.
 func renderPreview(to out: String) {
     let cell = NSSize(width: 90, height: 170), scale: CGFloat = 2
     let frames: [(Int, Bool)] = (0...PetView.maxTreeStage).map { ($0, false) } + [(0, true)]
-    let boardStore = TodoStore(preview: [
-        Todo(text: "Water the bonsai", done: true), Todo(text: "Finish essay draft", done: false),
-        Todo(text: "Email tutor about lab", done: false), Todo(text: "Buy groceries", done: false),
-    ])
-    let board = PanelView(store: boardStore)
-    board.stage = 3
-    let boardSize = NSSize(width: PanelView.W, height: board.totalHeight)
-    let width = cell.width * CGFloat(frames.count) + boardSize.width + 20
-    let height = max(cell.height, boardSize.height + 10)
+    let width = cell.width * CGFloat(frames.count), height = cell.height
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(height * scale),
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -698,12 +563,6 @@ func renderPreview(to out: String) {
         PixelFont.draw(label, x: 4, y: 4, s: 1.5, color: .gray)
         ctx.restoreGState()
     }
-    ctx.saveGState()
-    ctx.translateBy(x: cell.width * CGFloat(frames.count) + 20, y: height)
-    ctx.scaleBy(x: 1, y: -1)
-    board.frame = NSRect(origin: .zero, size: boardSize)
-    board.draw(board.bounds)
-    ctx.restoreGState()
     NSGraphicsContext.restoreGraphicsState()
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
     print("Wrote \(out)")
