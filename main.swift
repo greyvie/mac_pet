@@ -344,9 +344,9 @@ final class PetView: NSView {
         let s = min(treeStage, 6), L = PetView.carrotLength[s], R = PetView.carrotRadius[s]
         if sleeping { c.carrot(21, 5, dir: (0.4, -1), length: 3, radius: 1); return c }
         switch pose {
-        case 0: c.carrot(18.5, 12, dir: (0.2, -1), length: L, radius: R)          // in its paw
+        case 0: c.carrot(20, 11.5, dir: (0.2, -1), length: L, radius: R)          // in its paw
         case 1: c.carrot(12, 11, dir: (-1, 0.55), length: L, radius: R)          // over the shoulder
-        default: c.carrot(3, R + 0.3, dir: (-1, -0.02), length: L, radius: R)    // dragged behind
+        default: c.carrot(1.5, R + 0.3, dir: (-1, -0.02), length: L, radius: R)    // dragged behind
         }
         return c
     }
@@ -355,14 +355,14 @@ final class PetView: NSView {
         var c = PixelCanvas()
         if sleeping {
             c.ball(4, 4, 1.6, 1.6)
-            c.ball(11, 3.5, 7, 3.5)
+            c.ball(11, 3.6, 8.2, 3.6)
             return c
         }
-        let feet: (Double, Double) = airborne ? (10, 15) : step ? (9, 13) : (7.5, 14.5)
+        let feet: (Double, Double) = airborne ? (9, 16) : step ? (8, 15) : (6.5, 16.5)
         c.ellipse(feet.0, 1, 2.2, 1.1, Pal.furShade)
         c.ellipse(feet.1, 1, 2.2, 1.1, Pal.fur)
-        c.ball(5, 7, 1.8, 1.8)
-        c.ball(11, 7, 5.5, 5.5)
+        c.ball(3.5, 6, 1.9, 1.9)
+        c.ball(11.5, 6.3, 7.2, 5.3)
         return c
     }
 
@@ -383,7 +383,7 @@ final class PetView: NSView {
             c.ball(10.5, 21, 1.4, 4.6); c.ellipse(10.8, 21.5, 0.5, 3.2, Pal.earPink)
             c.ball(14.5 + tilt, 21.5, 1.4, 4.6); c.ellipse(14.8 + tilt, 22, 0.5, 3.2, Pal.earPink)
         }
-        c.ball(13, 15, 5.5, 4.5)
+        c.ball(13, 14.3, 6.6, 4.7)
         return c
     }
 
@@ -391,9 +391,9 @@ final class PetView: NSView {
         var c = PixelCanvas()
         if sleeping { c.ball(20, 3, 1.3, 1.2); return c }
         switch pose {
-        case 0: c.ball(17.5, 10, 1.4, 1.3)
+        case 0: c.ball(19, 9.5, 1.5, 1.4)
         case 1: c.ball(12.5, 10.5, 1.4, 1.3)
-        default: c.ball(5, 8.5, 1.4, 1.3)
+        default: c.ball(3.5, 8, 1.5, 1.4)
         }
         return c
     }
@@ -439,7 +439,7 @@ final class PetView: NSView {
 
     private func drawDust() {
         guard walking && pose == 2 else { return }
-        let tipX = PetView.ox + CGFloat(3 - PetView.carrotLength[min(treeStage, 6)]) * PetView.cell
+        let tipX = PetView.ox + CGFloat(1.5 - PetView.carrotLength[min(treeStage, 6)]) * PetView.cell
         for i in 0..<3 {
             let a = (time * 0.05 + CGFloat(i) / 3).truncatingRemainder(dividingBy: 1)
             Pal.dust.withAlphaComponent(0.7 * (1 - a)).setFill()
