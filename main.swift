@@ -342,6 +342,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// `./MacPet --preview out.png` renders every tree stage side by side, then exits.
+if let i = CommandLine.arguments.firstIndex(of: "--preview") {
+    let out = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : "preview.png"
+    let cell = NSSize(width: 90, height: 170), scale: CGFloat = 2
+    let frames: [(Int, Bool)] = (0...PetView.maxTreeStage).map { ($0, false) } + [(0, true)]
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(cell.width * scale) * frames.count,
+                               pixelsHigh: Int(cell.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    let ctx = NSGraphicsContext.current!.cgContext
+    ctx.scaleBy(x: scale, y: scale)
+    NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
+    NSRect(x: 0, y: 0, width: cell.width * CGFloat(frames.count), height: cell.height).fill()
+    for (n, (stage, sleeping)) in frames.enumerated() {
+        let v = PetView(frame: NSRect(origin: .zero, size: cell))
+        v.treeStage = stage; v.sleeping = sleeping; v.walking = false; v.phase = 1
+        ctx.saveGState(); ctx.translateBy(x: CGFloat(n) * cell.width, y: 0)
+        v.draw(v.bounds)
+        ctx.restoreGState()
+        let label = sleeping ? "asleep" : "\(stage)h"
+        (label as NSString).draw(at: NSPoint(x: CGFloat(n) * cell.width + 4, y: cell.height - 14),
+                                 withAttributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.gray])
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
+    print("Wrote \(out)")
+    exit(0)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let delegate = AppDelegate()

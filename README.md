@@ -2,6 +2,8 @@
 
 A little round pink pixel puffball with a leaf sprout that naps at the bottom of your screen when your list is clear, and walks around while you have unfinished to-dos. Click it to open a to-do list that's saved between launches.
 
+![Tree stages](preview.png)
+
 ## Build & run
 
 ```sh
@@ -23,3 +25,5 @@ To-dos are stored in `~/Library/Application Support/MacPet/todos.json`.
 ```
 
 To undo: `launchctl unload ~/Library/LaunchAgents/com.greyvie.macpet.plist && rm ~/Library/LaunchAgents/com.greyvie.macpet.plist`
+
+Render the sample image of every tree stage: `./MacPet --preview preview.png`
