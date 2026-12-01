@@ -560,7 +560,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var dir: CGFloat = 1
     var pauseTicks = 0
 
+    /// Overall on-screen size of the bunny (1.0 = full size).
+    static let scale: CGFloat = 0.9
+
     func applicationDidFinishLaunching(_ n: Notification) {
+        let full = pet.bounds.size
+        pet.setFrameSize(NSSize(width: (full.width * AppDelegate.scale).rounded(), height: (full.height * AppDelegate.scale).rounded()))
+        pet.setBoundsSize(full)
         window = PetWindow(contentRect: pet.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
