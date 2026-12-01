@@ -424,32 +424,33 @@ final class PetView: NSView {
             color.setFill(); NSRect(x: cellX(c), y: cellY(r), width: px, height: px).fill()
         }
         let g = glance
-        // tall beady eyes with a sparkle
-        for c in [5, 10] {
+        // round 2x2 eyes with a soft shine in the top corner
+        for c in [4, 10] {
+            let ex = c + g
             if blinkTicks > 0 {
-                cell(c + g, 4, Pal.ink)
+                cell(ex, 4, Pal.ink); cell(ex + 1, 4, Pal.ink)
             } else {
-                cell(c + g, 3, Pal.ink); cell(c + g, 4, Pal.ink)
+                cell(ex, 3, Pal.ink); cell(ex + 1, 3, Pal.ink); cell(ex, 4, Pal.ink); cell(ex + 1, 4, Pal.ink)
                 NSColor.white.setFill()
-                NSRect(x: cellX(c + g) + 1, y: cellY(3) + px - 3, width: 2, height: 2).fill()
-                if mood == 3 { NSRect(x: cellX(c + g) + 2, y: cellY(4) + 1, width: 2, height: 2).fill() }
+                NSRect(x: cellX(ex) + 1, y: cellY(3) + 1, width: 4, height: 3).fill()
+                if mood == 3 { NSRect(x: cellX(ex + 1) + 1, y: cellY(4) + 1, width: 2, height: 2).fill() }
             }
         }
-        for c in [3, 4, 11, 12] { cell(c, 5, Pal.blush) }
+        for c in [2, 3, 12, 13] { cell(c, 5, Pal.blush) }
 
         switch mood {
-        case 0: cell(6, 5, Pal.ink); cell(9, 5, Pal.ink); cell(7, 6, Pal.ink); cell(8, 6, Pal.ink)
+        case 0: cell(6, 6, Pal.ink); cell(9, 6, Pal.ink); cell(7, 7, Pal.ink); cell(8, 7, Pal.ink)
         case 1: cell(7, 6, Pal.ink); cell(8, 6, Pal.ink)
         default:
-            cell(7, 5, Pal.ink); cell(8, 5, Pal.ink); cell(6, 6, Pal.ink); cell(9, 6, Pal.ink)
-            if mood == 3 && Int(time / 8) % 2 == 0 { cell(7, 6, Pal.ink); cell(8, 6, Pal.ink) }
+            cell(7, 6, Pal.ink); cell(8, 6, Pal.ink); cell(6, 7, Pal.ink); cell(9, 7, Pal.ink)
+            if mood == 3 && Int(time / 8) % 2 == 0 { cell(7, 7, Pal.ink); cell(8, 7, Pal.ink) }
         }
         if mood >= 2 { // worried brows
-            cell(5 + g, 2, Pal.ink); cell(6 + g, 1, Pal.ink)
-            cell(10 + g, 2, Pal.ink); cell(9 + g, 1, Pal.ink)
+            cell(4 + g, 2, Pal.ink); cell(5 + g, 1, Pal.ink)
+            cell(11 + g, 2, Pal.ink); cell(10 + g, 1, Pal.ink)
         }
         if mood == 3 { // streaming tears
-            for c in [5, 10] {
+            for c in [4, 11] {
                 for i in 0..<2 {
                     let k = (time * 0.9 + CGFloat(i) * 22).truncatingRemainder(dividingBy: 44)
                     Pal.tear.withAlphaComponent(max(0, 1 - k / 50)).setFill()
