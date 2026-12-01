@@ -561,7 +561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var pauseTicks = 0
 
     /// Overall on-screen size of the bunny (1.0 = full size).
-    static let scale: CGFloat = 0.9
+    static let scale: CGFloat = 0.75
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let full = pet.bounds.size
