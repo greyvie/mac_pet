@@ -18,156 +18,335 @@ struct Todo: Codable {
 
 final class TodoStore {
     private(set) var items: [Todo] = []
-    private let url: URL
+    private let url: URL?
+    var onComplete: (() -> Void)?
 
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MacPet", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        url = dir.appendingPathComponent("todos.json")
+        let url = dir.appendingPathComponent("todos.json")
+        self.url = url
         if let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode([Todo].self, from: data) {
             items = decoded
-            save() // stamps start times onto tasks saved before they were tracked
         }
     }
 
-    /// Whole hours the oldest unfinished task has been waiting.
-    var oldestOpenHours: Int {
-        guard let oldest = items.filter({ !$0.done }).map(\.created).min() else { return 0 }
-        return max(0, Int(Date().timeIntervalSince(oldest) / 3600))
-    }
+    /// In-memory store for --preview; never touches disk.
+    init(preview: [Todo]) { items = preview; url = nil }
+
+    var openCount: Int { items.filter { !$0.done }.count }
 
     func add(_ text: String) { items.append(Todo(text: text, done: false)); save() }
-    func toggle(_ i: Int) { items[i].done.toggle(); save() }
+    func toggle(_ i: Int) {
+        items[i].done.toggle(); save()
+        if items[i].done { onComplete?() }
+    }
     func remove(_ i: Int) { items.remove(at: i); save() }
 
     private func save() {
+        guard let url else { return }
         if let data = try? JSONEncoder().encode(items) { try? data.write(to: url, options: .atomic) }
     }
 }
 
-// MARK: - Todo list UI
+// MARK: - Palette
 
-final class TodoViewController: NSViewController {
-    let store: TodoStore
-    private let stack = NSStackView()
-    private let field = NSTextField()
-
-    init(store: TodoStore) { self.store = store; super.init(nibName: nil, bundle: nil) }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 340))
-
-        let title = NSTextField(labelWithString: "To-do")
-        title.font = .boldSystemFont(ofSize: 15)
-
-        field.placeholderString = "Add a task and press Return"
-        field.target = self
-        field.action = #selector(addItem)
-
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-
-        let doc = FlippedView()
-        doc.translatesAutoresizingMaskIntoConstraints = false
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        doc.addSubview(stack)
-
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
-        scroll.documentView = doc
-
-        for v in [title, field, scroll] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(v)
-        }
-        NSLayoutConstraint.activate([
-            title.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
-            title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            field.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
-            field.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            field.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            scroll.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 8),
-            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
-            doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            doc.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
-            doc.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            stack.topAnchor.constraint(equalTo: doc.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
-        ])
-        view = root
-        reload()
-    }
-
-    func reload() {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        if store.items.isEmpty {
-            stack.addArrangedSubview(NSTextField(labelWithString: "Nothing to do. Nice!"))
-        }
-        for (i, item) in store.items.enumerated() {
-            let check = NSButton(checkboxWithTitle: item.text, target: self, action: #selector(toggle(_:)))
-            check.state = item.done ? .on : .off
-            check.tag = i
-            if item.done {
-                check.attributedTitle = NSAttributedString(string: item.text, attributes: [
-                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .foregroundColor: NSColor.secondaryLabelColor])
-            }
-            let del = NSButton(title: "✕", target: self, action: #selector(remove(_:)))
-            del.bezelStyle = .inline
-            del.tag = i
-            let row = NSStackView(views: [check, NSView(), del])
-            row.translatesAutoresizingMaskIntoConstraints = false
-            stack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-    }
-
-    @objc func addItem() {
-        let t = field.stringValue.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { return }
-        store.add(t); field.stringValue = ""; reload()
-    }
-    @objc func toggle(_ s: NSButton) { store.toggle(s.tag); reload() }
-    @objc func remove(_ s: NSButton) { store.remove(s.tag); reload() }
+enum Pal {
+    static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> NSColor { NSColor(calibratedRed: r, green: g, blue: b, alpha: 1) }
+    static let pink = rgb(1.0, 0.62, 0.80)
+    static let pinkDark = rgb(0.78, 0.30, 0.55)
+    static let ink = rgb(0.20, 0.08, 0.15)
+    static let blush = rgb(1.0, 0.42, 0.62)
+    static let tear = rgb(0.55, 0.78, 1.0)
+    static let bark = rgb(0.50, 0.32, 0.20)
+    static let barkDark = rgb(0.34, 0.21, 0.13)
+    static let barkLight = rgb(0.64, 0.44, 0.28)
+    static let leaf = rgb(0.40, 0.72, 0.42)
+    static let leafDark = rgb(0.24, 0.52, 0.32)
+    static let leafLight = rgb(0.64, 0.88, 0.56)
+    static let bloom = rgb(1.0, 0.72, 0.84)
+    static let wood = rgb(0.60, 0.41, 0.26)
+    static let woodGrain = rgb(0.53, 0.35, 0.22)
+    static let woodInset = rgb(0.44, 0.28, 0.17)
+    static let cream = rgb(1.0, 0.95, 0.86)
+    static let creamDim = rgb(0.86, 0.74, 0.60)
 }
 
-final class FlippedView: NSView { override var isFlipped: Bool { true } }
+// MARK: - Pixel font (3x5)
+
+enum PixelFont {
+    static let glyphs: [Character: [String]] = {
+        let raw: [Character: String] = [
+            "A": ".#. #.# ### #.# #.#", "B": "##. #.# ##. #.# ##.", "C": ".## #.. #.. #.. .##",
+            "D": "##. #.# #.# #.# ##.", "E": "### #.. ##. #.. ###", "F": "### #.. ##. #.. #..",
+            "G": ".## #.. #.# #.# .##", "H": "#.# #.# ### #.# #.#", "I": "### .#. .#. .#. ###",
+            "J": "..# ..# ..# #.# .#.", "K": "#.# #.# ##. #.# #.#", "L": "#.. #.. #.. #.. ###",
+            "M": "#.# ### ### #.# #.#", "N": "##. #.# #.# #.# #.#", "O": ".#. #.# #.# #.# .#.",
+            "P": "##. #.# ##. #.. #..", "Q": ".#. #.# #.# ##. .##", "R": "##. #.# ##. #.# #.#",
+            "S": ".## #.. .#. ..# ##.", "T": "### .#. .#. .#. .#.", "U": "#.# #.# #.# #.# ###",
+            "V": "#.# #.# #.# #.# .#.", "W": "#.# #.# ### ### #.#", "X": "#.# #.# .#. #.# #.#",
+            "Y": "#.# #.# .#. .#. .#.", "Z": "### ..# .#. #.. ###",
+            "0": "### #.# #.# #.# ###", "1": ".#. ##. .#. .#. ###", "2": "##. ..# .#. #.. ###",
+            "3": "##. ..# .#. ..# ##.", "4": "#.# #.# ### ..# ..#", "5": "### #.. ##. ..# ##.",
+            "6": ".## #.. ### #.# ###", "7": "### ..# .#. .#. .#.", "8": "### #.# ### #.# ###",
+            "9": "### #.# ### ..# ##.",
+            ".": "... ... ... ... .#.", ",": "... ... ... .#. #..", "!": ".#. .#. .#. ... .#.",
+            "?": "##. ..# .#. ... .#.", "-": "... ... ### ... ...", "'": ".#. .#. ... ... ...",
+            ":": "... .#. ... .#. ...", "/": "..# ..# .#. #.. #..", "+": "... .#. ### .#. ...",
+            "(": ".#. #.. #.. #.. .#.", ")": ".#. ..# ..# ..# .#.", "&": ".#. #.# .#. #.# .##",
+            "#": "#.# ### #.# ### #.#", "_": "... ... ... ... ###", ">": "#.. .#. ..# .#. #..",
+            "<": "..# .#. #.. .#. ..#", "=": "... ### ... ### ...", "\"": "#.# #.# ... ... ...",
+            "*": "... #.# .#. #.# ...", "%": "#.. ..# .#. #.. ..#", "@": "### #.# #.# #.. ###",
+        ]
+        return raw.mapValues { $0.split(separator: " ").map(String.init) }
+    }()
+
+    static func width(_ t: String, _ s: CGFloat) -> CGFloat {
+        let n = t.uppercased().count
+        return n == 0 ? 0 : CGFloat(n) * 4 * s - s
+    }
+
+    /// Draws at a top-left origin; expects a flipped (y-down) context.
+    static func draw(_ t: String, x: CGFloat, y: CGFloat, s: CGFloat, color: NSColor) {
+        color.setFill()
+        var cx = x
+        for ch in t.uppercased() {
+            if ch != " ", let g = glyphs[ch] ?? glyphs["?"] {
+                for (r, row) in g.enumerated() {
+                    for (c, b) in row.enumerated() where b == "#" {
+                        NSRect(x: cx + CGFloat(c) * s, y: y + CGFloat(r) * s, width: s, height: s).fill()
+                    }
+                }
+            }
+            cx += 4 * s
+        }
+    }
+
+    static func fit(_ t: String, chars: Int) -> String {
+        t.count <= chars ? t : String(t.prefix(max(0, chars - 2))) + ".."
+    }
+}
+
+// MARK: - To-do board (grows out of the bonsai)
+
+final class PanelView: NSView {
+    let store: TodoStore
+    var stage = 0
+    var trunkX: CGFloat = PanelView.W / 2
+    var draft = ""
+    var scroll = 0
+    var cursorOn = true
+    var onClose: (() -> Void)?
+    var onChange: (() -> Void)?
+
+    static let W: CGFloat = 280
+    static let maxRows = 8
+    let fs: CGFloat = 2
+    let rowH: CGFloat = 18
+    let p: CGFloat = 4 // chunky pixel for wood and leaves
+
+    init(store: TodoStore) { self.store = store; super.init(frame: .zero) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    var visibleRows: Int { min(max(store.items.count, 1), PanelView.maxRows) }
+    let boardTop: CGFloat = 16
+    var listTop: CGFloat { boardTop + 44 }
+    var inputTop: CGFloat { listTop + CGFloat(visibleRows) * rowH + 6 }
+    var boardBottom: CGFloat { inputTop + 22 + 14 }
+    var totalHeight: CGFloat { boardBottom + 24 }
+
+    private func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: NSColor) {
+        c.setFill(); NSRect(x: x, y: y, width: w, height: h).fill()
+    }
+
+    private func leafPad(cx: CGFloat, y: CGFloat, hw: Int, seed: Int) {
+        for i in -(hw - 1)...(hw - 1) { box(cx + CGFloat(i) * p - p / 2, y - p, p, p, Pal.leafLight) }
+        for i in -hw...hw { box(cx + CGFloat(i) * p - p / 2, y, p, p, Pal.leaf) }
+        for i in -(hw - 1)...(hw - 1) { box(cx + CGFloat(i) * p - p / 2, y + p, p, p, Pal.leafDark) }
+        box(cx - CGFloat(hw) * p - p / 2, y, p, p, Pal.leafDark)
+        box(cx + CGFloat(hw) * p - p / 2, y, p, p, Pal.leafDark)
+        if stage >= 5 {
+            box(cx - p - p / 2, y - p, p, p, Pal.bloom)
+            box(cx + CGFloat((seed % 3) + 1) * p - p / 2, y, p, p, Pal.bloom)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.current?.cgContext.setShouldAntialias(false)
+        let W = bounds.width
+
+        // trunk down to the pet's tree
+        let tx = (trunkX / p).rounded() * p
+        var y = boardBottom - p
+        while y < bounds.height {
+            box(tx - p, y, p, p, Pal.barkLight)
+            box(tx, y, p, p, Pal.bark)
+            box(tx + p, y, p, p, Pal.barkDark)
+            y += p
+        }
+
+        // board
+        box(8, boardTop, W - 16, boardBottom - boardTop, Pal.wood)
+        var gy = boardTop + 10
+        var n = 0
+        while gy < boardBottom - 8 {
+            box(18 + CGFloat(n % 3) * 24, gy, W * 0.35, 2, Pal.woodGrain)
+            box(W * 0.55 + CGFloat(n % 2) * 18, gy + 6, W * 0.25, 2, Pal.woodGrain)
+            gy += 14; n += 1
+        }
+        box(8, boardTop, W - 16, p, Pal.barkDark)
+        box(8, boardBottom - p, W - 16, p, Pal.barkDark)
+        box(8, boardTop, p, boardBottom - boardTop, Pal.barkDark)
+        box(W - 8 - p, boardTop, p, boardBottom - boardTop, Pal.barkDark)
+
+        // foliage draped over the board
+        leafPad(cx: W * 0.17, y: boardTop - 4, hw: 5, seed: 1)
+        leafPad(cx: W * 0.52, y: boardTop - 8, hw: 7, seed: 2)
+        leafPad(cx: W * 0.85, y: boardTop - 4, hw: 4, seed: 3)
+        leafPad(cx: 10, y: boardTop + (boardBottom - boardTop) * 0.55, hw: 2, seed: 4)
+        leafPad(cx: W - 10, y: boardTop + (boardBottom - boardTop) * 0.35, hw: 2, seed: 5)
+
+        // header
+        PixelFont.draw("TO-DO", x: 22, y: boardTop + 14, s: 3, color: Pal.cream)
+        let open = store.openCount
+        let status = open == 0 ? "ALL DONE!" : "\(open) LEFT"
+        PixelFont.draw(status, x: W - 22 - PixelFont.width(status, fs), y: boardTop + 18, s: fs, color: Pal.creamDim)
+        box(20, listTop - 8, W - 40, 2, Pal.woodGrain)
+
+        // rows
+        let maxChars = Int((W - 40 - 60) / (4 * fs))
+        if store.items.isEmpty {
+            PixelFont.draw("NOTHING TO DO :)", x: 22, y: listTop + 2, s: fs, color: Pal.creamDim)
+        }
+        for (row, i) in visibleIndices.enumerated() {
+            let item = store.items[i]
+            let ry = listTop + CGFloat(row) * rowH
+            box(20, ry, 12, 12, Pal.barkDark)
+            box(22, ry + 2, 8, 8, item.done ? Pal.leafLight : Pal.cream)
+            if item.done {
+                for (dx, dy) in [(0, 4), (2, 6), (4, 4), (6, 2)] as [(CGFloat, CGFloat)] {
+                    box(22 + dx, ry + dy, 2, 2, Pal.leafDark)
+                }
+            }
+            let text = PixelFont.fit(item.text, chars: maxChars)
+            PixelFont.draw(text, x: 40, y: ry + 1, s: fs, color: item.done ? Pal.creamDim : Pal.cream)
+            if item.done { box(38, ry + 5, PixelFont.width(text, fs) + 4, 2, Pal.creamDim) }
+            PixelFont.draw("X", x: W - 32, y: ry + 1, s: fs, color: Pal.bloom)
+        }
+        if store.items.count > PanelView.maxRows {
+            let more = "\(scroll + 1)-\(scroll + visibleRows)/\(store.items.count)"
+            PixelFont.draw(more, x: W - 22 - PixelFont.width(more, 1.5), y: listTop - 18, s: 1.5, color: Pal.creamDim)
+        }
+
+        // input
+        box(18, inputTop, W - 36, 22, Pal.barkDark)
+        box(20, inputTop + 2, W - 40, 18, Pal.woodInset)
+        let inputChars = Int((W - 56) / (4 * fs))
+        if draft.isEmpty {
+            PixelFont.draw("TYPE A TASK + ENTER", x: 26, y: inputTop + 6, s: fs, color: Pal.creamDim)
+        }
+        let shown = draft.count > inputChars ? String(draft.suffix(inputChars)) : draft
+        PixelFont.draw(shown, x: 26, y: inputTop + 6, s: fs, color: Pal.cream)
+        if cursorOn {
+            box(26 + PixelFont.width(shown, fs) + (shown.isEmpty ? 0 : 2), inputTop + 5, 2, 12, Pal.cream)
+        }
+    }
+
+    var visibleIndices: Range<Int> {
+        let lo = min(scroll, max(0, store.items.count - PanelView.maxRows))
+        return lo..<min(store.items.count, lo + PanelView.maxRows)
+    }
+
+    private func changed() { needsDisplay = true; onChange?() }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        window?.makeFirstResponder(self)
+        for (row, i) in visibleIndices.enumerated() {
+            let ry = listTop + CGFloat(row) * rowH - 3
+            guard pt.y >= ry && pt.y < ry + rowH else { continue }
+            if pt.x >= bounds.width - 44 { store.remove(i) } else { store.toggle(i) }
+            scroll = min(scroll, max(0, store.items.count - PanelView.maxRows))
+            changed(); return
+        }
+    }
+
+    override func scrollWheel(with e: NSEvent) {
+        let maxScroll = max(0, store.items.count - PanelView.maxRows)
+        if e.scrollingDeltaY < 0 { scroll = min(maxScroll, scroll + 1) }
+        else if e.scrollingDeltaY > 0 { scroll = max(0, scroll - 1) }
+        needsDisplay = true
+    }
+
+    override func keyDown(with e: NSEvent) {
+        if e.modifierFlags.contains(.command) {
+            if e.charactersIgnoringModifiers == "v", let s = NSPasteboard.general.string(forType: .string) {
+                draft += s.replacingOccurrences(of: "\n", with: " ")
+            } else if e.charactersIgnoringModifiers == "w" { onClose?() }
+            needsDisplay = true; return
+        }
+        switch e.keyCode {
+        case 53: onClose?()
+        case 36, 76:
+            let t = draft.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty {
+                store.add(t); draft = ""
+                scroll = max(0, store.items.count - PanelView.maxRows)
+                changed()
+            }
+        case 51: if !draft.isEmpty { draft.removeLast() }
+        default:
+            if let c = e.characters, !c.isEmpty,
+               c.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value != 127 && $0.value < 0xF700 }) {
+                draft += c
+            }
+        }
+        cursorOn = true
+        needsDisplay = true
+    }
+}
+
+final class PanelWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
 
 // MARK: - Pet
 
 final class PetView: NSView {
     var facingRight = true
-    var phase: CGFloat = 0
+    var phase: CGFloat = 0   // walk cycle
+    var time: CGFloat = 0    // always ticking, drives idle animation
     var walking = true
     var sleeping = false
+    var treeStage = 0
+    var blinkTicks = 0
+    var glance = 0           // eyes look -1 / 0 / +1
+    var hopTicks = 0
+    var hearts: [CGFloat] = []
     var onClick: (() -> Void)?
 
     static let px: CGFloat = 5
-    static let colors: [Character: NSColor] = [
-        "P": NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.80, alpha: 1),
-        "D": NSColor(calibratedRed: 0.78, green: 0.30, blue: 0.55, alpha: 1),
-        "K": NSColor(calibratedRed: 0.20, green: 0.08, blue: 0.15, alpha: 1),
-        "C": NSColor(calibratedRed: 1.0, green: 0.42, blue: 0.62, alpha: 1),
-        "W": .white,
-        "G": NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.45, alpha: 1),
-    ]
+    static let maxTreeStage = 6
+    static let hopLength = 22
+    static let colors: [Character: NSColor] = ["P": Pal.pink, "D": Pal.pinkDark, "W": .white]
+
+    /// 0 happy, 1 meh, 2 sad, 3 crying. Gets sadder as the tree grows.
+    var mood: Int { [0, 0, 1, 1, 2, 2, 3][min(treeStage, 6)] }
+
     static let body = [
         ".....DDDDDD.....",
         "...DDPPPPPPDD...",
         "..DPPPPPPPPPPD..",
         ".DPWPPPPPPPPPPD.",
-        "DPPPPKPPPPKPPPPD",
-        "DPPCCPPPPPPCCPPD",
-        "DPPPPPPKKPPPPPPD",
+        "DPPPPPPPPPPPPPPD",
+        "DPPPPPPPPPPPPPPD",
+        "DPPPPPPPPPPPPPPD",
         ".DPPPPPPPPPPPPD.",
         "..DDDDDDDDDDDD..",
     ]
@@ -177,36 +356,34 @@ final class PetView: NSView {
         "....DDDDDDDD....",
         "..DDPPPPPPPPDD..",
         ".DPWPPPPPPPPPPD.",
-        "DPPPKKPPPPKKPPPD",
-        "DPPCCPPPPPPCCPPD",
+        "DPPPPPPPPPPPPPPD",
+        "DPPPPPPPPPPPPPPD",
         ".DDDDDDDDDDDDDD.",
     ]
-    var blinkTicks = 0
-    var treeStage = 0
-    static let maxTreeStage = 6
 
-    /// Bonsai on the pet's head. Grows one stage per unfinished task.
+    /// Height (in view points) of the top of the head tree, so the board can grow from it.
+    var treeTopY: CGFloat {
+        let base = sleeping ? CGFloat(PetView.sleep.count) * PetView.px : PetView.px * 10
+        return base + (treeStage == 0 ? 12 : CGFloat(treeStage + 3) * 4)
+    }
+
     private func drawTree(centerX: CGFloat, baseY: CGFloat) {
         let tp: CGFloat = 4
-        let bark = NSColor(calibratedRed: 0.50, green: 0.32, blue: 0.20, alpha: 1)
-        let leaf = NSColor(calibratedRed: 0.40, green: 0.72, blue: 0.42, alpha: 1)
-        let dark = NSColor(calibratedRed: 0.24, green: 0.52, blue: 0.32, alpha: 1)
-        let light = NSColor(calibratedRed: 0.64, green: 0.88, blue: 0.56, alpha: 1)
-        let bloom = NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.84, alpha: 1)
         func dot(_ dx: Int, _ dy: Int, _ c: NSColor) {
             c.setFill()
             NSRect(x: centerX + CGFloat(dx) * tp - tp / 2, y: baseY + CGFloat(dy) * tp, width: tp, height: tp).fill()
         }
         let s = treeStage
-        if s == 0 { dot(0, 0, dark); dot(0, 1, leaf); dot(-1, 1, leaf); dot(1, 2, leaf); return }
-
-        // windy little trunk
+        if s == 0 {
+            let flick = sin(time * 0.05) > 0.6 ? 1 : 0
+            dot(0, 0, Pal.leafDark); dot(0, 1, Pal.leaf); dot(-1, 1 + flick, Pal.leaf); dot(1, 2, Pal.leaf)
+            return
+        }
         let lean = [0, 0, 1, 1, 0, -1, -1, 0, 0]
         let h = s + 1
-        for y in 0..<h { dot(lean[y], y, bark) }
-        if s >= 4 { dot(-1, 0, bark); dot(1, 0, bark) } // roots
+        for y in 0..<h { dot(lean[y], y, Pal.bark) }
+        if s >= 4 { dot(-1, 0, Pal.bark); dot(1, 0, Pal.bark) }
 
-        // flat cloud pads: (height on trunk, sideways offset, half width)
         let pads: [[(Int, Int, Int)]] = [
             [],
             [(2, 0, 1)],
@@ -217,12 +394,13 @@ final class PetView: NSView {
             [(7, 0, 3), (2, -4, 2), (4, 4, 2)],
         ]
         for (y, dx, hw) in pads[s] {
-            let tx = lean[min(y, lean.count - 1)], cx = tx + dx
-            if dx != 0 { for x in min(tx, cx)...max(tx, cx) { dot(x, y - 1, bark) } }
-            for x in -hw...hw { dot(cx + x, y, leaf) }
-            if hw > 0 { for x in -(hw - 1)...(hw - 1) { dot(cx + x, y + 1, light) } }
-            dot(cx - hw, y, dark); dot(cx + hw, y, dark)
-            if s >= 5 && hw >= 2 { dot(cx - 1, y + 1, bloom); dot(cx + hw - 1, y, bloom) }
+            let sway = Int((sin(time * 0.03 + CGFloat(y)) * 0.8).rounded())
+            let tx = lean[min(y, lean.count - 1)], cx = tx + dx + sway
+            if cx != tx { for x in min(tx, cx)...max(tx, cx) { dot(x, y - 1, Pal.bark) } }
+            for x in -hw...hw { dot(cx + x, y, Pal.leaf) }
+            if hw > 0 { for x in -(hw - 1)...(hw - 1) { dot(cx + x, y + 1, Pal.leafLight) } }
+            dot(cx - hw, y, Pal.leafDark); dot(cx + hw, y, Pal.leafDark)
+            if s >= 5 && hw >= 2 { dot(cx - 1, y + 1, Pal.bloom); dot(cx + hw - 1, y, Pal.bloom) }
         }
     }
 
@@ -238,7 +416,67 @@ final class PetView: NSView {
         }
     }
 
-    /// Squash and stretch around the pet's feet so it looks squishy.
+    private func drawFace(originY: CGFloat) {
+        let px = PetView.px, rows = PetView.body.count
+        func cellX(_ c: Int) -> CGFloat { 5 + CGFloat(c) * px }
+        func cellY(_ r: Int) -> CGFloat { originY + CGFloat(rows - 1 - r) * px }
+        func cell(_ c: Int, _ r: Int, _ color: NSColor) {
+            color.setFill(); NSRect(x: cellX(c), y: cellY(r), width: px, height: px).fill()
+        }
+        let g = glance
+        // tall beady eyes with a sparkle
+        for c in [5, 10] {
+            if blinkTicks > 0 {
+                cell(c + g, 4, Pal.ink)
+            } else {
+                cell(c + g, 3, Pal.ink); cell(c + g, 4, Pal.ink)
+                NSColor.white.setFill()
+                NSRect(x: cellX(c + g) + 1, y: cellY(3) + px - 3, width: 2, height: 2).fill()
+                if mood == 3 { NSRect(x: cellX(c + g) + 2, y: cellY(4) + 1, width: 2, height: 2).fill() }
+            }
+        }
+        for c in [3, 4, 11, 12] { cell(c, 5, Pal.blush) }
+
+        switch mood {
+        case 0: cell(6, 5, Pal.ink); cell(9, 5, Pal.ink); cell(7, 6, Pal.ink); cell(8, 6, Pal.ink)
+        case 1: cell(7, 6, Pal.ink); cell(8, 6, Pal.ink)
+        default:
+            cell(7, 5, Pal.ink); cell(8, 5, Pal.ink); cell(6, 6, Pal.ink); cell(9, 6, Pal.ink)
+            if mood == 3 && Int(time / 8) % 2 == 0 { cell(7, 6, Pal.ink); cell(8, 6, Pal.ink) }
+        }
+        if mood >= 2 { // worried brows
+            cell(5 + g, 2, Pal.ink); cell(6 + g, 1, Pal.ink)
+            cell(10 + g, 2, Pal.ink); cell(9 + g, 1, Pal.ink)
+        }
+        if mood == 3 { // streaming tears
+            for c in [5, 10] {
+                for i in 0..<2 {
+                    let k = (time * 0.9 + CGFloat(i) * 22).truncatingRemainder(dividingBy: 44)
+                    Pal.tear.withAlphaComponent(max(0, 1 - k / 50)).setFill()
+                    NSRect(x: cellX(c + g) + 1, y: cellY(4) - 4 - k, width: 3, height: 4).fill()
+                }
+            }
+        } else if treeStage == 5 { // nervous sweat
+            let k = (time * 0.4).truncatingRemainder(dividingBy: 30)
+            Pal.tear.withAlphaComponent(1 - k / 30).setFill()
+            NSRect(x: cellX(13), y: cellY(1) - k, width: 4, height: 5).fill()
+        }
+    }
+
+    private func drawHearts() {
+        let shape = ["##.##", "#####", ".###.", "..#.."]
+        for age in hearts {
+            Pal.blush.withAlphaComponent(max(0, 1 - age / 60)).setFill()
+            for (r, row) in shape.enumerated() {
+                for (c, ch) in row.enumerated() where ch == "#" {
+                    NSRect(x: 56 + CGFloat(c) * 3 + sin(age * 0.2) * 3, y: 58 + age + CGFloat(3 - r) * 3,
+                           width: 3, height: 3).fill()
+                }
+            }
+        }
+    }
+
+    /// Squash and stretch around the feet so it looks squishy.
     private func squish(_ ctx: CGContext, _ amount: CGFloat) {
         let sx = 1 + amount, sy = 1 / sx
         ctx.translateBy(x: 45, y: 0); ctx.scaleBy(x: sx, y: sy); ctx.translateBy(x: -45, y: 0)
@@ -254,6 +492,12 @@ final class PetView: NSView {
             ctx.saveGState()
             squish(ctx, 0.06 * sin(phase) + 0.04)
             drawSprite(PetView.sleep, originY: 0)
+            for c in [4, 5, 10, 11] { // closed happy eyes
+                Pal.ink.setFill(); NSRect(x: 5 + CGFloat(c) * px, y: 2 * px, width: px, height: px).fill()
+            }
+            for c in [3, 12] {
+                Pal.blush.setFill(); NSRect(x: 5 + CGFloat(c) * px, y: px, width: px, height: px).fill()
+            }
             drawTree(centerX: 45, baseY: CGFloat(PetView.sleep.count) * px)
             ctx.restoreGState()
             let zs: [(CGFloat, CGFloat)] = [(0, 0), (1.3, 1)]
@@ -261,22 +505,31 @@ final class PetView: NSView {
                 let t = (phase / 3 + offset).truncatingRemainder(dividingBy: 2.6)
                 let s: CGFloat = big > 0 ? 3 : 2
                 let zx = 66 + t * 6 + CGFloat(i) * 4, zy = 34 + t * 10
-                PetView.colors["D"]!.withAlphaComponent(max(0, 1 - t / 2.6)).setFill()
-                NSRect(x: zx, y: zy + 2*s, width: 3*s, height: s).fill()
+                Pal.pinkDark.withAlphaComponent(max(0, 1 - t / 2.6)).setFill()
+                NSRect(x: zx, y: zy + 2 * s, width: 3 * s, height: s).fill()
                 NSRect(x: zx + s, y: zy + s, width: s, height: s).fill()
-                NSRect(x: zx, y: zy, width: 3*s, height: s).fill()
+                NSRect(x: zx, y: zy, width: 3 * s, height: s).fill()
             }
+            drawHearts()
             return
         }
 
+        let hopT = CGFloat(PetView.hopLength - hopTicks) / CGFloat(PetView.hopLength)
+        let hop = hopTicks > 0 ? sin(.pi * hopT) * 18 : 0
+        ctx.saveGState()
         if !facingRight { ctx.translateBy(x: bounds.width, y: 0); ctx.scaleBy(x: -1, y: 1) }
+        ctx.translateBy(x: 0, y: hop)
         let step = walking && Int(phase / 1.5) % 2 == 1
-        drawSprite([step ? PetView.legsB : PetView.legsA], originY: 0)
-        squish(ctx, walking ? 0.10 * sin(phase / 1.5 * .pi) : 0.03 * sin(phase))
-        var body = PetView.body
-        if blinkTicks > 0 { body[4] = "DPPPPPPPPPPPPPPD" }
-        drawSprite(body, originY: px)
-        drawTree(centerX: 45, baseY: px + CGFloat(body.count) * px)
+        drawSprite([step && hop == 0 ? PetView.legsB : PetView.legsA], originY: 0)
+        let slump = CGFloat(mood) * 0.03
+        let wobble = walking ? 0.10 * sin(phase / 1.5 * .pi) : 0.03 * sin(time * 0.08)
+        let launch: CGFloat = hopTicks > 0 ? (hopT < 0.15 || hopT > 0.85 ? 0.12 : -0.10) : 0
+        squish(ctx, wobble + slump + launch)
+        drawSprite(PetView.body, originY: px)
+        drawFace(originY: px)
+        drawTree(centerX: 45, baseY: px * 10)
+        ctx.restoreGState()
+        drawHearts()
     }
 
     override func mouseUp(with event: NSEvent) { onClick?() }
@@ -297,92 +550,160 @@ final class PetWindow: NSWindow {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: PetWindow!
+    var panel: PanelWindow!
     let pet = PetView(frame: NSRect(x: 0, y: 0, width: 90, height: 170))
-    let popover = NSPopover()
     let store = TodoStore()
+    lazy var board = PanelView(store: store)
+    var outsideClick: Any?
     var x: CGFloat = 200
-    var velocity: CGFloat = 1.2
+    var dir: CGFloat = 1
     var pauseTicks = 0
 
     func applicationDidFinishLaunching(_ n: Notification) {
         window = PetWindow(contentRect: pet.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.level = .floating
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        configure(window)
         window.contentView = pet
         window.orderFrontRegardless()
 
-        popover.behavior = .transient
-        popover.contentViewController = TodoViewController(store: store)
-        pet.onClick = { [weak self] in self?.togglePopover() }
+        panel = PanelWindow(contentRect: NSRect(x: 0, y: 0, width: PanelView.W, height: 200),
+                            styleMask: .borderless, backing: .buffered, defer: false)
+        configure(panel)
+        panel.contentView = board
+        board.onClose = { [weak self] in self?.hideBoard() }
+        board.onChange = { [weak self] in self?.positionBoard() }
 
+        pet.onClick = { [weak self] in self?.toggleBoard() }
+        store.onComplete = { [weak self] in
+            guard let pet = self?.pet else { return }
+            pet.hopTicks = PetView.hopLength
+            pet.hearts.append(0)
+        }
         Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.tick() }
     }
 
-    func togglePopover() {
-        if popover.isShown { popover.close(); return }
+    private func configure(_ w: NSWindow) {
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.hasShadow = false
+        w.level = .floating
+        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+    }
+
+    func toggleBoard() { panel.isVisible ? hideBoard() : showBoard() }
+
+    func showBoard() {
+        positionBoard()
         NSApp.activate(ignoringOtherApps: true)
-        (popover.contentViewController as? TodoViewController)?.reload()
-        popover.show(relativeTo: pet.bounds, of: pet, preferredEdge: .maxY)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(board)
+        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.hideBoard()
+        }
+    }
+
+    func hideBoard() {
+        panel.orderOut(nil)
+        if let m = outsideClick { NSEvent.removeMonitor(m); outsideClick = nil }
+    }
+
+    func positionBoard() {
+        board.stage = pet.treeStage
+        let W = PanelView.W, H = board.totalHeight
+        let area = (window.screen ?? NSScreen.main!).visibleFrame
+        let petCenter = window.frame.minX + 45
+        let bx = min(max(petCenter - W / 2, area.minX), area.maxX - W)
+        board.trunkX = petCenter - bx
+        panel.setFrame(NSRect(x: bx, y: window.frame.minY + pet.treeTopY - 4, width: W, height: H), display: true)
+        board.needsDisplay = true
     }
 
     func tick() {
         guard let screen = NSScreen.main else { return }
         let area = screen.visibleFrame
-        pet.sleeping = !store.items.contains { !$0.done }
-        pet.treeStage = min(store.items.filter { !$0.done }.count, PetView.maxTreeStage)
+        pet.time += 1
+        let open = store.openCount
+        pet.sleeping = open == 0
+        pet.treeStage = min(open, PetView.maxTreeStage)
+        let speed: CGFloat = [1.4, 1.4, 1.2, 1.0, 0.8, 0.6, 0.45][pet.treeStage]
+        if pet.hopTicks > 0 { pet.hopTicks -= 1 }
+        pet.hearts = pet.hearts.map { $0 + 1 }.filter { $0 < 60 }
+
         if pet.sleeping {
             pet.walking = false
             pet.phase += 0.04
-        } else if popover.isShown || pauseTicks > 0 {
+        } else if panel.isVisible || pauseTicks > 0 {
             if pauseTicks > 0 { pauseTicks -= 1 }
             pet.walking = false
-            pet.phase += 0.06
         } else {
             pet.walking = true
-            x += velocity
-            pet.phase += 0.25
-            if x < area.minX { x = area.minX; velocity = abs(velocity) }
-            if x > area.maxX - pet.frame.width { x = area.maxX - pet.frame.width; velocity = -abs(velocity) }
-            if Int.random(in: 0..<400) == 0 { pauseTicks = Int.random(in: 60...240) }
-            if Int.random(in: 0..<600) == 0 { velocity = -velocity }
+            x += dir * speed
+            pet.phase += 0.25 * speed / 1.2
+            if x < area.minX { x = area.minX; dir = 1 }
+            if x > area.maxX - pet.frame.width { x = area.maxX - pet.frame.width; dir = -1 }
+            if Int.random(in: 0..<(400 - pet.treeStage * 40)) == 0 { pauseTicks = Int.random(in: 60...240) }
+            if Int.random(in: 0..<600) == 0 { dir = -dir }
+            if pet.mood == 0 && pet.hopTicks == 0 && Int.random(in: 0..<250) == 0 { pet.hopTicks = PetView.hopLength }
         }
         if pet.blinkTicks > 0 { pet.blinkTicks -= 1 } else if Int.random(in: 0..<200) == 0 { pet.blinkTicks = 8 }
-        pet.facingRight = velocity > 0
+        if Int.random(in: 0..<150) == 0 { pet.glance = Int.random(in: -1...1) }
+        pet.facingRight = dir > 0
         window.setFrameOrigin(NSPoint(x: x, y: area.minY))
+        if panel.isVisible {
+            positionBoard()
+            if Int(pet.time) % 30 == 0 { board.cursorOn.toggle() }
+        }
         pet.needsDisplay = true
     }
 }
 
-/// `./MacPet --preview out.png` renders every tree stage side by side, then exits.
-if let i = CommandLine.arguments.firstIndex(of: "--preview") {
-    let out = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : "preview.png"
+// MARK: - Preview
+
+/// `./MacPet --preview out.png` renders every tree stage plus the to-do board, then exits.
+func renderPreview(to out: String) {
     let cell = NSSize(width: 90, height: 170), scale: CGFloat = 2
     let frames: [(Int, Bool)] = (0...PetView.maxTreeStage).map { ($0, false) } + [(0, true)]
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(cell.width * scale) * frames.count,
-                               pixelsHigh: Int(cell.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
-                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let boardStore = TodoStore(preview: [
+        Todo(text: "Water the bonsai", done: true), Todo(text: "Finish essay draft", done: false),
+        Todo(text: "Email tutor about lab", done: false), Todo(text: "Buy groceries", done: false),
+    ])
+    let board = PanelView(store: boardStore)
+    board.stage = 3
+    let boardSize = NSSize(width: PanelView.W, height: board.totalHeight)
+    let width = cell.width * CGFloat(frames.count) + boardSize.width + 20
+    let height = max(cell.height, boardSize.height + 10)
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(height * scale),
+                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let ctx = NSGraphicsContext.current!.cgContext
     ctx.scaleBy(x: scale, y: scale)
     NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
-    NSRect(x: 0, y: 0, width: cell.width * CGFloat(frames.count), height: cell.height).fill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
     for (n, (stage, sleeping)) in frames.enumerated() {
         let v = PetView(frame: NSRect(origin: .zero, size: cell))
-        v.treeStage = stage; v.sleeping = sleeping; v.walking = false; v.phase = 0.6
+        v.treeStage = stage; v.sleeping = sleeping; v.walking = false; v.phase = 0.6; v.time = 12
         ctx.saveGState(); ctx.translateBy(x: CGFloat(n) * cell.width, y: 0)
         v.draw(v.bounds)
+        // labels, drawn in a flipped frame so the pixel font reads upright
+        ctx.translateBy(x: 0, y: cell.height); ctx.scaleBy(x: 1, y: -1)
+        let label = sleeping ? "ASLEEP" : "\(stage) TASK\(stage == 1 ? "" : "S")"
+        PixelFont.draw(label, x: 4, y: 4, s: 1.5, color: .gray)
         ctx.restoreGState()
-        let label = sleeping ? "asleep" : "\(stage) task\(stage == 1 ? "" : "s")"
-        (label as NSString).draw(at: NSPoint(x: CGFloat(n) * cell.width + 4, y: cell.height - 14),
-                                 withAttributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.gray])
     }
+    ctx.saveGState()
+    ctx.translateBy(x: cell.width * CGFloat(frames.count) + 20, y: height)
+    ctx.scaleBy(x: 1, y: -1)
+    board.frame = NSRect(origin: .zero, size: boardSize)
+    board.draw(board.bounds)
+    ctx.restoreGState()
     NSGraphicsContext.restoreGraphicsState()
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
     print("Wrote \(out)")
+}
+
+if let i = CommandLine.arguments.firstIndex(of: "--preview") {
+    renderPreview(to: CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : "preview.png")
     exit(0)
 }
 
