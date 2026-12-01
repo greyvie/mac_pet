@@ -185,7 +185,7 @@ final class PetView: NSView {
     var treeStage = 0
     static let maxTreeStage = 6
 
-    /// Bonsai on the pet's head. Grows one stage per hour the oldest open task waits.
+    /// Bonsai on the pet's head. Grows one stage per unfinished task.
     private func drawTree(centerX: CGFloat, baseY: CGFloat) {
         let tp: CGFloat = 4
         let bark = NSColor(calibratedRed: 0.50, green: 0.32, blue: 0.20, alpha: 1)
@@ -332,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let screen = NSScreen.main else { return }
         let area = screen.visibleFrame
         pet.sleeping = !store.items.contains { !$0.done }
-        pet.treeStage = min(store.oldestOpenHours, PetView.maxTreeStage)
+        pet.treeStage = min(store.items.filter { !$0.done }.count, PetView.maxTreeStage)
         if pet.sleeping {
             pet.walking = false
             pet.phase += 0.04
@@ -376,7 +376,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--preview") {
         ctx.saveGState(); ctx.translateBy(x: CGFloat(n) * cell.width, y: 0)
         v.draw(v.bounds)
         ctx.restoreGState()
-        let label = sleeping ? "asleep" : "\(stage)h"
+        let label = sleeping ? "asleep" : "\(stage) task\(stage == 1 ? "" : "s")"
         (label as NSString).draw(at: NSPoint(x: CGFloat(n) * cell.width + 4, y: cell.height - 14),
                                  withAttributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.gray])
     }
