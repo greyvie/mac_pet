@@ -132,37 +132,82 @@ final class PetView: NSView {
     var facingRight = true
     var phase: CGFloat = 0
     var walking = true
+    var sleeping = false
     var onClick: (() -> Void)?
 
-    override func draw(_ dirtyRect: NSRect) {
-        let bob = walking ? abs(sin(phase)) * 4 : 0
-        let ctx = NSGraphicsContext.current!.cgContext
-        if !facingRight { ctx.translateBy(x: bounds.width, y: 0); ctx.scaleBy(x: -1, y: 1) }
+    static let px: CGFloat = 5
+    static let colors: [Character: NSColor] = [
+        "P": NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.80, alpha: 1),
+        "D": NSColor(calibratedRed: 0.78, green: 0.30, blue: 0.55, alpha: 1),
+        "K": NSColor(calibratedRed: 0.20, green: 0.08, blue: 0.15, alpha: 1),
+        "C": NSColor(calibratedRed: 1.0, green: 0.40, blue: 0.55, alpha: 1),
+    ]
+    static let body = [
+        "..D.......D...",
+        ".DPD.....DPD..",
+        ".DPPDDDDDPPD..",
+        "DPPPPPPPPPPPD.",
+        "DPPPPPPPPKPKD.",
+        "DPPPPPPPPKPKD.",
+        "DPPPPPPPPPPCD.",
+        "DPPPPPPPPPPPD.",
+        ".DPPPPPPPPPD..",
+        "..DDDDDDDDD...",
+    ]
+    static let legsA = "..DD.....DD..."
+    static let legsB = "...DD...DD...."
+    static let sleep = [
+        "..D.......D...",
+        ".DPD.....DPD..",
+        ".DPPDDDDDPPD..",
+        "DPPPPPPPPPPPD.",
+        "DPPPPPPKKPKKD.",
+        "DPPPPPPPPPPCD.",
+        ".DDDDDDDDDDD..",
+    ]
 
-        // legs
-        NSColor(calibratedRed: 0.85, green: 0.5, blue: 0.25, alpha: 1).setFill()
-        let swing = walking ? sin(phase) * 5 : 0
-        NSBezierPath(ovalIn: NSRect(x: 18 + swing, y: 4, width: 12, height: 10)).fill()
-        NSBezierPath(ovalIn: NSRect(x: 42 - swing, y: 4, width: 12, height: 10)).fill()
-
-        // body
-        NSColor(calibratedRed: 1.0, green: 0.65, blue: 0.3, alpha: 1).setFill()
-        NSBezierPath(ovalIn: NSRect(x: 8, y: 10 + bob, width: 56, height: 44)).fill()
-        // ears
-        for x: CGFloat in [18, 44] {
-            let ear = NSBezierPath()
-            ear.move(to: NSPoint(x: x, y: 46 + bob))
-            ear.line(to: NSPoint(x: x + 5, y: 62 + bob))
-            ear.line(to: NSPoint(x: x + 10, y: 46 + bob))
-            ear.fill()
+    private func drawSprite(_ rows: [String], originY: CGFloat) {
+        let px = PetView.px
+        for (r, row) in rows.enumerated() {
+            let y = originY + CGFloat(rows.count - 1 - r) * px
+            for (c, ch) in row.enumerated() {
+                guard let color = PetView.colors[ch] else { continue }
+                color.setFill()
+                NSRect(x: 5 + CGFloat(c) * px, y: y, width: px, height: px).fill()
+            }
         }
-        // eyes
-        NSColor.black.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 40, y: 32 + bob, width: 6, height: 8)).fill()
-        NSBezierPath(ovalIn: NSRect(x: 52, y: 32 + bob, width: 6, height: 8)).fill()
-        // cheek
-        NSColor(calibratedRed: 1, green: 0.45, blue: 0.5, alpha: 0.7).setFill()
-        NSBezierPath(ovalIn: NSRect(x: 54, y: 24 + bob, width: 7, height: 4)).fill()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ctx = NSGraphicsContext.current!.cgContext
+        ctx.interpolationQuality = .none
+        ctx.setShouldAntialias(false)
+        let px = PetView.px
+
+        if sleeping {
+            let breathe: CGFloat = sin(phase) > 0 ? px : 0
+            var rows = PetView.sleep
+            if breathe > 0 { rows.insert(rows[3], at: 3) } // puff up when inhaling
+            drawSprite(rows, originY: 0)
+            // floating pixel z's
+            let zs: [(CGFloat, CGFloat)] = [(0, 0), (1.3, 1)]
+            for (i, (offset, big)) in zs.enumerated() {
+                let t = (phase / 3 + offset).truncatingRemainder(dividingBy: 2.6)
+                let s: CGFloat = big > 0 ? 3 : 2
+                let zx = 52 + t * 6 + CGFloat(i) * 4, zy = 42 + t * 10
+                PetView.colors["D"]!.withAlphaComponent(max(0, 1 - t / 2.6)).setFill()
+                NSRect(x: zx, y: zy + 2*s, width: 3*s, height: s).fill()
+                NSRect(x: zx + s, y: zy + s, width: s, height: s).fill()
+                NSRect(x: zx, y: zy, width: 3*s, height: s).fill()
+            }
+            return
+        }
+
+        if !facingRight { ctx.translateBy(x: bounds.width, y: 0); ctx.scaleBy(x: -1, y: 1) }
+        let step = walking && Int(phase / 1.5) % 2 == 1
+        let bob: CGFloat = step ? px : 0
+        drawSprite([walking ? (step ? PetView.legsB : PetView.legsA) : PetView.legsA], originY: 0)
+        drawSprite(PetView.body, originY: px + bob)
     }
 
     override func mouseUp(with event: NSEvent) { onClick?() }
@@ -183,7 +228,7 @@ final class PetWindow: NSWindow {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: PetWindow!
-    let pet = PetView(frame: NSRect(x: 0, y: 0, width: 72, height: 66))
+    let pet = PetView(frame: NSRect(x: 0, y: 0, width: 90, height: 90))
     let popover = NSPopover()
     let store = TodoStore()
     var x: CGFloat = 200
@@ -217,10 +262,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func tick() {
         guard let screen = NSScreen.main else { return }
         let area = screen.visibleFrame
-        if popover.isShown {
+        pet.sleeping = !store.items.contains { !$0.done }
+        if pet.sleeping {
             pet.walking = false
-        } else if pauseTicks > 0 {
-            pauseTicks -= 1
+            pet.phase += 0.04
+        } else if popover.isShown || pauseTicks > 0 {
+            if pauseTicks > 0 { pauseTicks -= 1 }
             pet.walking = false
         } else {
             pet.walking = true
