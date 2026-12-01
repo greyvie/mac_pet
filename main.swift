@@ -337,15 +337,12 @@ final class PetView: NSView {
         func cell(_ c: Int, _ r: Int, _ color: NSColor) {
             color.setFill(); NSRect(x: cellX(c), y: cellY(r), width: px, height: px).fill()
         }
-        let g = glance
-        // big round white eyes with dark pupils
+        // solid black eyes
         for c in [7, 11] {
             if blinkTicks > 0 {
                 cell(c, 7, Pal.outline); cell(c + 1, 7, Pal.outline)
             } else {
-                for (dc, dr) in [(0, 0), (1, 0), (0, 1), (1, 1)] { cell(c + dc, 6 + dr, .white) }
-                let pr = mood >= 2 ? 7 : 6           // sad pupils look down
-                cell(c + (g < 0 ? 0 : 1), pr, Pal.outline)
+                for (dc, dr) in [(0, 0), (1, 0), (0, 1), (1, 1)] { cell(c + dc, 6 + dr, Pal.outline) }
                 if mood == 3 { Pal.tear.setFill(); NSRect(x: cellX(c), y: cellY(7), width: px, height: 2).fill() }
             }
         }
