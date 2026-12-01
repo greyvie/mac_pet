@@ -1,6 +1,6 @@
 # Mac Pet (bunny edition)
 
-This branch swaps the critter for a little bunny that drags a carrot around. The carrot gets bigger with every unfinished task, and the bunny gets sadder as it grows, until its ears flop down and it starts to cry.
+This branch swaps the critter for a little bunny that stands up and carries a carrot on its back. The carrot gets bigger with every unfinished task, and the bunny gets sadder as it grows, until its ears flop down, it starts to cry, and the carrot is so heavy it has to drag it along the ground.
 
 A little pink pixel critter with a leafy cap on its back that naps at the bottom of your screen when your list is clear, and walks around while you have unfinished to-dos. Click it to open a to-do list that's saved between launches.
 
