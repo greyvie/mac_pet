@@ -140,31 +140,35 @@ final class PetView: NSView {
         "P": NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.80, alpha: 1),
         "D": NSColor(calibratedRed: 0.78, green: 0.30, blue: 0.55, alpha: 1),
         "K": NSColor(calibratedRed: 0.20, green: 0.08, blue: 0.15, alpha: 1),
-        "C": NSColor(calibratedRed: 1.0, green: 0.40, blue: 0.55, alpha: 1),
+        "C": NSColor(calibratedRed: 1.0, green: 0.42, blue: 0.62, alpha: 1),
+        "W": .white,
     ]
     static let body = [
-        "..D.......D...",
-        ".DPD.....DPD..",
-        ".DPPDDDDDPPD..",
-        "DPPPPPPPPPPPD.",
-        "DPPPPPPPPKPKD.",
-        "DPPPPPPPPKPKD.",
-        "DPPPPPPPPPPCD.",
-        "DPPPPPPPPPPPD.",
-        ".DPPPPPPPPPD..",
-        "..DDDDDDDDD...",
+        "..DD........DD..",
+        ".DPPD......DPPD.",
+        ".DPCPDDDDDDPCPD.",
+        "DPPPPPPPPPPPPPPD",
+        "DPPPPPPPPPPPPPPD",
+        "DPPPKWPPPPKWPPPD",
+        "DPPPKKPPPPKKPPPD",
+        "DPPCCPPKKPPPCCPD",
+        "DPPPPPPPPPPPPPPD",
+        ".DPPPPPPPPPPPPD.",
+        "..DDDDDDDDDDDD..",
     ]
-    static let legsA = "..DD.....DD..."
-    static let legsB = "...DD...DD...."
+    static let legsA = "...DD......DD..."
+    static let legsB = "....DD....DD...."
     static let sleep = [
-        "..D.......D...",
-        ".DPD.....DPD..",
-        ".DPPDDDDDPPD..",
-        "DPPPPPPPPPPPD.",
-        "DPPPPPPKKPKKD.",
-        "DPPPPPPPPPPCD.",
-        ".DDDDDDDDDDD..",
+        "..DD........DD..",
+        ".DPPD......DPPD.",
+        ".DPCPDDDDDDPCPD.",
+        "DPPPPPPPPPPPPPPD",
+        "DPPPPPPPPPPPPPPD",
+        "DPPPKKPPPPKKPPPD",
+        "DPPCCPPPPPPPCCPD",
+        ".DDDDDDDDDDDDDD.",
     ]
+    var blinkTicks = 0
 
     private func drawSprite(_ rows: [String], originY: CGFloat) {
         let px = PetView.px
@@ -194,7 +198,7 @@ final class PetView: NSView {
             for (i, (offset, big)) in zs.enumerated() {
                 let t = (phase / 3 + offset).truncatingRemainder(dividingBy: 2.6)
                 let s: CGFloat = big > 0 ? 3 : 2
-                let zx = 52 + t * 6 + CGFloat(i) * 4, zy = 42 + t * 10
+                let zx = 62 + t * 6 + CGFloat(i) * 4, zy = 42 + t * 10
                 PetView.colors["D"]!.withAlphaComponent(max(0, 1 - t / 2.6)).setFill()
                 NSRect(x: zx, y: zy + 2*s, width: 3*s, height: s).fill()
                 NSRect(x: zx + s, y: zy + s, width: s, height: s).fill()
@@ -207,7 +211,9 @@ final class PetView: NSView {
         let step = walking && Int(phase / 1.5) % 2 == 1
         let bob: CGFloat = step ? px : 0
         drawSprite([walking ? (step ? PetView.legsB : PetView.legsA) : PetView.legsA], originY: 0)
-        drawSprite(PetView.body, originY: px + bob)
+        var body = PetView.body
+        if blinkTicks > 0 { body[5] = "DPPPPPPPPPPPPPPD" }
+        drawSprite(body, originY: px + bob)
     }
 
     override func mouseUp(with event: NSEvent) { onClick?() }
@@ -278,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if Int.random(in: 0..<400) == 0 { pauseTicks = Int.random(in: 60...240) }
             if Int.random(in: 0..<600) == 0 { velocity = -velocity }
         }
+        if pet.blinkTicks > 0 { pet.blinkTicks -= 1 } else if Int.random(in: 0..<200) == 0 { pet.blinkTicks = 8 }
         pet.facingRight = velocity > 0
         window.setFrameOrigin(NSPoint(x: x, y: area.minY))
         pet.needsDisplay = true
