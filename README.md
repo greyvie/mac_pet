@@ -1,6 +1,6 @@
 # Mac Pet
 
-A little round pink pixel puffball with a leaf sprout that naps at the bottom of your screen when your list is clear, and walks around while you have unfinished to-dos. Click it to open a to-do list that's saved between launches.
+A little pink pixel critter with a leafy cap on its back that naps at the bottom of your screen when your list is clear, and walks around while you have unfinished to-dos. Click it to open a to-do list that's saved between launches.
 
 ![Tree stages](preview.png)
 

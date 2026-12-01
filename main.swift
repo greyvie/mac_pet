@@ -58,6 +58,7 @@ enum Pal {
     static let pink = rgb(1.0, 0.62, 0.80)
     static let pinkDark = rgb(0.78, 0.30, 0.55)
     static let ink = rgb(0.20, 0.08, 0.15)
+    static let outline = rgb(0.22, 0.12, 0.18)
     static let blush = rgb(1.0, 0.42, 0.62)
     static let tear = rgb(0.55, 0.78, 1.0)
     static let bark = rgb(0.50, 0.32, 0.20)
@@ -334,36 +335,41 @@ final class PetView: NSView {
     static let px: CGFloat = 5
     static let maxTreeStage = 6
     static let hopLength = 22
-    static let colors: [Character: NSColor] = ["P": Pal.pink, "D": Pal.pinkDark, "W": .white]
+    static let colors: [Character: NSColor] = ["P": Pal.pink, "O": Pal.outline, "G": Pal.leaf, "g": Pal.leafDark, "L": Pal.leafLight]
 
     /// 0 happy, 1 meh, 2 sad, 3 crying. Gets sadder as the tree grows.
     var mood: Int { [0, 0, 1, 1, 2, 2, 3][min(treeStage, 6)] }
 
     static let body = [
-        ".....DDDDDD.....",
-        "...DDPPPPPPDD...",
-        "..DPPPPPPPPPPD..",
-        ".DPWPPPPPPPPPPD.",
-        "DPPPPPPPPPPPPPPD",
-        "DPPPPPPPPPPPPPPD",
-        "DPPPPPPPPPPPPPPD",
-        ".DPPPPPPPPPPPPD.",
-        "..DDDDDDDDDDDD..",
+        "..OOOO..........",
+        ".OLLGGO.........",
+        "OLGGGGGOOOOO....",
+        "OGGgGGOPPPPPOO..",
+        "OgGGgOPPPPPPPPO.",
+        ".OgOPPPPPPPPPPPO",
+        ".OPPPPPPPPPPPPPO",
+        "OPPPPPPPPPPPPPPO",
+        "OPPPPPPPPPPPPPPO",
+        ".OPPPPPPPPPPPPO.",
+        "..OOOOOOOOOOOO..",
     ]
-    static let legsA = "...DD......DD..."
-    static let legsB = "....DD....DD...."
+    static let legsA = "..OO......OO...."
+    static let legsB = "...OO....OO....."
     static let sleep = [
-        "....DDDDDDDD....",
-        "..DDPPPPPPPPDD..",
-        ".DPWPPPPPPPPPPD.",
-        "DPPPPPPPPPPPPPPD",
-        "DPPPPPPPPPPPPPPD",
-        ".DDDDDDDDDDDDDD.",
+        "..OOOO..........",
+        ".OLGGGOOOOOOO...",
+        "OgGGgOPPPPPPPOO.",
+        "OGgOPPPPPPPPPPPO",
+        "OPPPPPPPPPPPPPPO",
+        ".OOOOOOOOOOOOOO.",
     ]
+
+    /// Where the bonsai sprouts from the leafy cap, in view x (cap sits at the back).
+    var treeX: CGFloat { sleeping || facingRight ? 25 : 65 }
 
     /// Height (in view points) of the top of the head tree, so the board can grow from it.
     var treeTopY: CGFloat {
-        let base = sleeping ? CGFloat(PetView.sleep.count) * PetView.px : PetView.px * 10
+        let base = sleeping ? CGFloat(PetView.sleep.count) * PetView.px : PetView.px * CGFloat(PetView.body.count + 1)
         return base + (treeStage == 0 ? 12 : CGFloat(treeStage + 3) * 4)
     }
 
@@ -395,7 +401,7 @@ final class PetView: NSView {
         ]
         for (y, dx, hw) in pads[s] {
             let sway = Int((sin(time * 0.03 + CGFloat(y)) * 0.8).rounded())
-            let tx = lean[min(y, lean.count - 1)], cx = tx + dx + sway
+            let tx = lean[min(y, lean.count - 1)], cx = tx - dx + sway
             if cx != tx { for x in min(tx, cx)...max(tx, cx) { dot(x, y - 1, Pal.bark) } }
             for x in -hw...hw { dot(cx + x, y, Pal.leaf) }
             if hw > 0 { for x in -(hw - 1)...(hw - 1) { dot(cx + x, y + 1, Pal.leafLight) } }
@@ -424,43 +430,43 @@ final class PetView: NSView {
             color.setFill(); NSRect(x: cellX(c), y: cellY(r), width: px, height: px).fill()
         }
         let g = glance
-        // round 2x2 eyes with a soft shine in the top corner
-        for c in [4, 10] {
-            let ex = c + g
+        // big round white eyes with dark pupils
+        for c in [7, 11] {
             if blinkTicks > 0 {
-                cell(ex, 4, Pal.ink); cell(ex + 1, 4, Pal.ink)
+                cell(c, 7, Pal.outline); cell(c + 1, 7, Pal.outline)
             } else {
-                cell(ex, 3, Pal.ink); cell(ex + 1, 3, Pal.ink); cell(ex, 4, Pal.ink); cell(ex + 1, 4, Pal.ink)
-                NSColor.white.setFill()
-                NSRect(x: cellX(ex) + 1, y: cellY(3) + 1, width: 4, height: 3).fill()
-                if mood == 3 { NSRect(x: cellX(ex + 1) + 1, y: cellY(4) + 1, width: 2, height: 2).fill() }
+                for (dc, dr) in [(0, 0), (1, 0), (0, 1), (1, 1)] { cell(c + dc, 6 + dr, .white) }
+                let pr = mood >= 2 ? 7 : 6           // sad pupils look down
+                cell(c + (g < 0 ? 0 : 1), pr, Pal.outline)
+                if mood == 3 { Pal.tear.setFill(); NSRect(x: cellX(c), y: cellY(7), width: px, height: 2).fill() }
             }
         }
-        for c in [2, 3, 12, 13] { cell(c, 5, Pal.blush) }
+        cell(6, 8, Pal.blush); cell(13, 8, Pal.blush)
 
         switch mood {
-        case 0: cell(6, 6, Pal.ink); cell(9, 6, Pal.ink); cell(7, 7, Pal.ink); cell(8, 7, Pal.ink)
-        case 1: cell(7, 6, Pal.ink); cell(8, 6, Pal.ink)
+        case 0: cell(9, 8, Pal.blush); cell(10, 8, Pal.blush); cell(8, 8, Pal.outline); cell(11, 8, Pal.outline)
+                cell(9, 9, Pal.outline); cell(10, 9, Pal.outline)
+        case 1: cell(9, 8, Pal.blush); cell(10, 8, Pal.blush)
         default:
-            cell(7, 6, Pal.ink); cell(8, 6, Pal.ink); cell(6, 7, Pal.ink); cell(9, 7, Pal.ink)
-            if mood == 3 && Int(time / 8) % 2 == 0 { cell(7, 7, Pal.ink); cell(8, 7, Pal.ink) }
+            cell(9, 8, Pal.outline); cell(10, 8, Pal.outline); cell(8, 9, Pal.outline); cell(11, 9, Pal.outline)
+            if mood == 3 && Int(time / 8) % 2 == 0 { cell(9, 9, Pal.outline); cell(10, 9, Pal.outline) }
         }
         if mood >= 2 { // worried brows
-            cell(4 + g, 2, Pal.ink); cell(5 + g, 1, Pal.ink)
-            cell(11 + g, 2, Pal.ink); cell(10 + g, 1, Pal.ink)
+            cell(7, 5, Pal.outline); cell(8, 4, Pal.outline)
+            cell(12, 5, Pal.outline); cell(11, 4, Pal.outline)
         }
         if mood == 3 { // streaming tears
-            for c in [4, 11] {
+            for c in [7, 12] {
                 for i in 0..<2 {
                     let k = (time * 0.9 + CGFloat(i) * 22).truncatingRemainder(dividingBy: 44)
                     Pal.tear.withAlphaComponent(max(0, 1 - k / 50)).setFill()
-                    NSRect(x: cellX(c + g) + 1, y: cellY(4) - 4 - k, width: 3, height: 4).fill()
+                    NSRect(x: cellX(c) + 1, y: cellY(7) - 4 - k, width: 3, height: 4).fill()
                 }
             }
         } else if treeStage == 5 { // nervous sweat
             let k = (time * 0.4).truncatingRemainder(dividingBy: 30)
             Pal.tear.withAlphaComponent(1 - k / 30).setFill()
-            NSRect(x: cellX(13), y: cellY(1) - k, width: 4, height: 5).fill()
+            NSRect(x: cellX(14), y: cellY(3) - k, width: 4, height: 5).fill()
         }
     }
 
@@ -493,13 +499,13 @@ final class PetView: NSView {
             ctx.saveGState()
             squish(ctx, 0.06 * sin(phase) + 0.04)
             drawSprite(PetView.sleep, originY: 0)
-            for c in [4, 5, 10, 11] { // closed happy eyes
+            for c in [8, 9, 12, 13] { // closed happy eyes
                 Pal.ink.setFill(); NSRect(x: 5 + CGFloat(c) * px, y: 2 * px, width: px, height: px).fill()
             }
-            for c in [3, 12] {
+            for c in [7, 14] {
                 Pal.blush.setFill(); NSRect(x: 5 + CGFloat(c) * px, y: px, width: px, height: px).fill()
             }
-            drawTree(centerX: 45, baseY: CGFloat(PetView.sleep.count) * px)
+            drawTree(centerX: 25, baseY: CGFloat(PetView.sleep.count) * px)
             ctx.restoreGState()
             let zs: [(CGFloat, CGFloat)] = [(0, 0), (1.3, 1)]
             for (i, (offset, big)) in zs.enumerated() {
@@ -528,7 +534,7 @@ final class PetView: NSView {
         squish(ctx, wobble + slump + launch)
         drawSprite(PetView.body, originY: px)
         drawFace(originY: px)
-        drawTree(centerX: 45, baseY: px * 10)
+        drawTree(centerX: 25, baseY: px * CGFloat(PetView.body.count + 1))
         ctx.restoreGState()
         drawHearts()
     }
@@ -611,7 +617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         board.stage = pet.treeStage
         let W = PanelView.W, H = board.totalHeight
         let area = (window.screen ?? NSScreen.main!).visibleFrame
-        let petCenter = window.frame.minX + 45
+        let petCenter = window.frame.minX + pet.treeX
         let bx = min(max(petCenter - W / 2, area.minX), area.maxX - W)
         board.trunkX = petCenter - bx
         panel.setFrame(NSRect(x: bx, y: window.frame.minY + pet.treeTopY - 4, width: W, height: H), display: true)
