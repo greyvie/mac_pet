@@ -621,7 +621,12 @@ final class PetView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         let p = NSEvent.mouseLocation
-        if !didDrag { didDrag = true; dangling = true }
+        if !didDrag {
+            // only a real drag picks it up; a wobbly click still opens the list
+            let here = event.locationInWindow
+            guard hypot(here.x - grab.x, here.y - grab.y) > 5 else { return }
+            didDrag = true; dangling = true
+        }
         onDrag?(NSPoint(x: p.x - grab.x, y: p.y - grab.y))
     }
 
